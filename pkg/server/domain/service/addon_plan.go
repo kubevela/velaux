@@ -97,74 +97,107 @@ func (u *addonServiceImpl) requirementMet(ctx context.Context, pkg *pkgaddon.Ins
 // the enable does with it, and what metadata.cue names for other scenarios as
 // skipped.
 func planRows(pkg *pkgaddon.InstallPackage, installed func(string) (bool, string), met func(pkgaddon.PlannedRequirement) error) *apis.AddonPlanResponse {
-	plan := pkg.Plan
-	c := pkg.Conditions
-	labels := func(names []string) string {
-		out := make([]string, 0, len(names))
-		for _, n := range names {
-			if c != nil && c.Scenarios[n].Title() != "" {
-				out = append(out, c.Scenarios[n].Title())
-			} else {
-				out = append(out, n)
-			}
-		}
-		return strings.Join(out, " or ")
-	}
-	// A hidden scenario's qualifier is a condition ("if the cluster has no
-	// Gateway API"), so it is not prefixed.
-	why := func(from string, scenarios []string) string {
-		switch {
-		case len(scenarios) == 0 && from == "":
-			return "always"
-		case len(scenarios) == 0:
-			return "from " + from
-		case len(scenarios) == 1 && c != nil && c.Scenarios[scenarios[0]].Hidden:
-			return labels(scenarios)
-		}
-		return "for " + labels(scenarios)
-	}
-	only := func(scenarios []string) string {
-		if len(scenarios) == 0 {
-			return ""
-		}
-		return "only for " + labels(scenarios)
-	}
-
+	reasons := planReasons{c: pkg.Conditions}
 	res := &apis.AddonPlanResponse{Ready: true}
-	for _, r := range plan.Requirements {
-		row := apis.AddonPlanRow{Name: requirementName(r), Status: apis.AddonPlanMet, Reason: why(r.From, r.Scenarios)}
+	planRequirements(res, pkg, reasons, met)
+	planAddons(res, pkg, reasons, installed)
+	lineRows := planCrates(res, pkg, reasons)
+	planDefinitions(res, pkg, reasons, lineRows)
+	return res
+}
+
+// planReasons words why a row of a plan applies, naming each scenario by its
+// title in metadata.cue.
+type planReasons struct {
+	c *pkgaddon.Conditions
+}
+
+// labels is scenarios as a person reads them.
+func (p planReasons) labels(names []string) string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if p.c != nil && p.c.Scenarios[n].Title() != "" {
+			out = append(out, p.c.Scenarios[n].Title())
+		} else {
+			out = append(out, n)
+		}
+	}
+	return strings.Join(out, " or ")
+}
+
+// why is the reason a row applies. A hidden scenario's qualifier is a
+// condition ("if the cluster has no Gateway API"), so it is not prefixed.
+func (p planReasons) why(from string, scenarios []string) string {
+	switch {
+	case len(scenarios) == 0 && from == "":
+		return "always"
+	case len(scenarios) == 0:
+		return "from " + from
+	case len(scenarios) == 1 && p.c != nil && p.c.Scenarios[scenarios[0]].Hidden:
+		return p.labels(scenarios)
+	}
+	return "for " + p.labels(scenarios)
+}
+
+// only is the reason a skipped row is skipped: the scenarios it is for.
+func (p planReasons) only(scenarios []string) string {
+	if len(scenarios) == 0 {
+		return ""
+	}
+	return "only for " + p.labels(scenarios)
+}
+
+// planRequirements adds a row for each requirement, checked with met.
+func planRequirements(res *apis.AddonPlanResponse, pkg *pkgaddon.InstallPackage, reasons planReasons, met func(pkgaddon.PlannedRequirement) error) {
+	for _, r := range pkg.Plan.Requirements {
+		row := apis.AddonPlanRow{Name: requirementName(r), Status: apis.AddonPlanMet, Reason: reasons.why(r.From, r.Scenarios)}
 		if err := met(r); err != nil {
 			row.Status, row.Reason, res.Ready = apis.AddonPlanIncompatible, err.Error(), false
 		}
 		res.Requirements = append(res.Requirements, row)
 	}
+}
 
+// planAddons adds a row for each addon the plan depends on, and for each one
+// metadata.cue names only for other scenarios.
+func planAddons(res *apis.AddonPlanResponse, pkg *pkgaddon.InstallPackage, reasons planReasons, installed func(string) (bool, string)) {
 	planned := map[string]bool{}
-	for _, d := range plan.Dependencies {
+	for _, d := range pkg.Plan.Dependencies {
 		planned[d.Name] = true
-		row := apis.AddonPlanRow{Name: d.Name, Detail: d.Version, Status: apis.AddonPlanInstall, Reason: why(d.From, d.Scenarios)}
+		row := apis.AddonPlanRow{Name: d.Name, Detail: d.Version, Status: apis.AddonPlanInstall, Reason: reasons.why(d.From, d.Scenarios)}
 		if ok, version := installed(d.Name); ok {
 			row.Status, row.Detail = apis.AddonPlanInstalled, version
 		}
 		res.Addons = append(res.Addons, row)
 	}
-	if c != nil {
-		for _, d := range c.Dependencies {
-			if !planned[d.Name] {
-				planned[d.Name] = true
-				res.Addons = append(res.Addons, apis.AddonPlanRow{Name: d.Name, Detail: d.Version, Status: apis.AddonPlanSkip, Reason: only(d.Scenarios)})
-			}
+	if pkg.Conditions == nil {
+		return
+	}
+	for _, d := range pkg.Conditions.Dependencies {
+		if !planned[d.Name] {
+			planned[d.Name] = true
+			res.Addons = append(res.Addons, apis.AddonPlanRow{Name: d.Name, Detail: d.Version, Status: apis.AddonPlanSkip, Reason: reasons.only(d.Scenarios)})
 		}
 	}
+}
 
-	// Every crate the addon ships or imports gets a row. A crate whose plan
-	// names no lines installs every line it has; an imported one's lines are
-	// read when it is fetched. Parameters come from the values posted, so
-	// they are shown to whoever planned with them and never stored.
+// inlineCrates is the crates an addon ships, by name.
+func inlineCrates(pkg *pkgaddon.InstallPackage) map[string]*crate.Crate {
 	inline := map[string]*crate.Crate{}
 	for _, ic := range pkg.InlineCrates {
 		inline[ic.Name] = ic
 	}
+	return inline
+}
+
+// planCrates adds a row for every crate the addon ships or imports, and is
+// each line's row by crate/line. A crate whose plan names no lines installs
+// every line it has; an imported one's lines are read when it is fetched.
+// Parameters come from the values posted, so they are shown to whoever
+// planned with them and never stored.
+func planCrates(res *apis.AddonPlanResponse, pkg *pkgaddon.InstallPackage, reasons planReasons) map[string]apis.AddonPlanRow {
+	plan := pkg.Plan
+	inline := inlineCrates(pkg)
 	imported := map[string]pkgaddon.CrateImport{}
 	for _, imp := range pkg.Imports {
 		if imp.Enabled {
@@ -183,58 +216,77 @@ func planRows(pkg *pkgaddon.InstallPackage, installed func(string) (bool, string
 		lines := plan.Crates[name].Lines
 		switch {
 		case len(lines) > 0:
-			for _, line := range sortedNames(lines) {
-				l := apis.AddonPlanRow{Name: line, Status: apis.AddonPlanSkip}
-				if lines[line] {
-					l.Status, row.Status, l.Reason = apis.AddonPlanInstall, apis.AddonPlanInstall, why("", nil)
+			row.Lines = plannedLines(pkg.Conditions, name, lines, reasons)
+			for _, l := range row.Lines {
+				if lines[l.Name] {
+					row.Status = apis.AddonPlanInstall
 				}
-				if c != nil {
-					for _, cl := range c.Crates[name].Lines {
-						if cl.APIVersion == line {
-							if lines[line] {
-								l.Reason = why("", cl.Scenarios)
-							} else {
-								l.Reason = only(cl.Scenarios)
-							}
-						}
-					}
-				}
-				row.Lines = append(row.Lines, l)
 			}
 		case inline[name] != nil:
-			row.Status, row.Reason = apis.AddonPlanInstall, why("", nil)
+			row.Status, row.Reason = apis.AddonPlanInstall, reasons.why("", nil)
 			for _, line := range sortedNames(inline[name].Lines) {
-				row.Lines = append(row.Lines, apis.AddonPlanRow{Name: line, Status: apis.AddonPlanInstall, Reason: why("", nil)})
+				row.Lines = append(row.Lines, apis.AddonPlanRow{Name: line, Status: apis.AddonPlanInstall, Reason: reasons.why("", nil)})
 			}
 		default:
-			row.Status, row.Reason, row.Detail = apis.AddonPlanInstall, why("", nil), imported[name].Version
+			row.Status, row.Reason, row.Detail = apis.AddonPlanInstall, reasons.why("", nil), imported[name].Version
 		}
 		for _, l := range row.Lines {
 			lineRows[name+"/"+l.Name] = l
 		}
 		res.Crates = append(res.Crates, row)
 	}
+	return lineRows
+}
 
+// plannedLines is a row for each line of the crate name the plan names,
+// installed where lines holds it true.
+func plannedLines(c *pkgaddon.Conditions, name string, lines map[string]bool, reasons planReasons) []apis.AddonPlanRow {
+	var out []apis.AddonPlanRow
+	for _, line := range sortedNames(lines) {
+		l := apis.AddonPlanRow{Name: line, Status: apis.AddonPlanSkip}
+		if lines[line] {
+			l.Status, l.Reason = apis.AddonPlanInstall, reasons.why("", nil)
+		}
+		if c != nil {
+			for _, cl := range c.Crates[name].Lines {
+				if cl.APIVersion == line {
+					if lines[line] {
+						l.Reason = reasons.why("", cl.Scenarios)
+					} else {
+						l.Reason = reasons.only(cl.Scenarios)
+					}
+				}
+			}
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// planDefinitions adds a row for each definition the plan names, and for
+// each definition of an inline crate, which follows its line unless
+// metadata.cue names it, when it keeps that row and gains its kind.
+func planDefinitions(res *apis.AddonPlanResponse, pkg *pkgaddon.InstallPackage, reasons planReasons, lineRows map[string]apis.AddonPlanRow) {
+	plan := pkg.Plan
 	scenariosOf := map[string][]string{}
-	if c != nil {
-		for _, d := range c.Definitions {
+	if pkg.Conditions != nil {
+		for _, d := range pkg.Conditions.Definitions {
 			scenariosOf[d.Name] = d.Scenarios
 		}
 	}
 	for _, name := range sortedNames(plan.Definitions) {
-		row := apis.AddonPlanRow{Name: name, Status: apis.AddonPlanSkip, Reason: only(scenariosOf[name])}
+		row := apis.AddonPlanRow{Name: name, Status: apis.AddonPlanSkip, Reason: reasons.only(scenariosOf[name])}
 		if plan.Definitions[name] {
-			row.Status, row.Reason = apis.AddonPlanInstall, why("", scenariosOf[name])
+			row.Status, row.Reason = apis.AddonPlanInstall, reasons.why("", scenariosOf[name])
 		}
 		res.Definitions = append(res.Definitions, row)
 	}
 
-	// A crate's definitions follow their line, unless metadata.cue names one,
-	// which keeps the row above and gains its kind.
 	named := map[string]int{}
 	for i, row := range res.Definitions {
 		named[row.Name] = i
 	}
+	inline := inlineCrates(pkg)
 	for _, name := range sortedNames(inline) {
 		for _, line := range sortedNames(inline[name].Lines) {
 			l := lineRows[name+"/"+line]
@@ -250,7 +302,6 @@ func planRows(pkg *pkgaddon.InstallPackage, installed func(string) (bool, string
 		}
 	}
 	sort.SliceStable(res.Definitions, func(i, j int) bool { return res.Definitions[i].Name < res.Definitions[j].Name })
-	return res
 }
 
 // keysOf is a map's keys as a set.

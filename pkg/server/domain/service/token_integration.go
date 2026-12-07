@@ -191,12 +191,12 @@ func trustedURL(raw string) bool {
 	if err != nil || u.Host == "" {
 		return false
 	}
-	if u.Scheme == "https" {
+	if u.Scheme == schemeHTTPS {
 		return true
 	}
 	host := u.Hostname()
 	ip := net.ParseIP(host)
-	return u.Scheme == "http" && (host == "localhost" || (ip != nil && ip.IsLoopback()))
+	return u.Scheme == schemeHTTP && (host == "localhost" || (ip != nil && ip.IsLoopback()))
 }
 
 func (s *tokenIntegrationServiceImpl) get(ctx context.Context, name string) (*model.TokenIntegration, error) {

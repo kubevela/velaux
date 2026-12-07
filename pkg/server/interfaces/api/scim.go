@@ -190,20 +190,20 @@ func (s *scim) secretCheck(req *restful.Request, res *restful.Response, chain *r
 
 func (s *scim) providerConfig(_ *restful.Request, res *restful.Response) {
 	writeScim(res, http.StatusOK, map[string]interface{}{
-		"schemas":        []string{scimProviderConfigSchema},
-		"patch":          map[string]bool{"supported": true},
-		"bulk":           map[string]interface{}{"supported": false, "maxOperations": 0, "maxPayloadSize": 0},
-		"filter":         map[string]interface{}{"supported": true, "maxResults": service.ScimMaxResults},
-		"changePassword": map[string]bool{"supported": false},
-		"sort":           map[string]bool{"supported": false},
-		"etag":           map[string]bool{"supported": false},
+		scimSchemas:      []string{scimProviderConfigSchema},
+		"patch":          map[string]bool{scimSupported: true},
+		"bulk":           map[string]interface{}{scimSupported: false, "maxOperations": 0, "maxPayloadSize": 0},
+		"filter":         map[string]interface{}{scimSupported: true, "maxResults": service.ScimMaxResults},
+		"changePassword": map[string]bool{scimSupported: false},
+		"sort":           map[string]bool{scimSupported: false},
+		"etag":           map[string]bool{scimSupported: false},
 		"authenticationSchemes": []map[string]interface{}{{
-			"type":        "oauthbearertoken",
-			"name":        "SCIM secret",
-			"description": "A SCIM secret made in VelaUX's settings, sent as the bearer token",
-			"primary":     true,
+			"type":          "oauthbearertoken",
+			scimName:        "SCIM secret",
+			scimDescription: "A SCIM secret made in VelaUX's settings, sent as the bearer token",
+			"primary":       true,
 		}},
-		"meta": map[string]string{"resourceType": "ServiceProviderConfig", "location": scimPrefix + "/ServiceProviderConfig"},
+		scimMeta: scimMetaOf("ServiceProviderConfig", "/ServiceProviderConfig"),
 	})
 }
 
@@ -227,7 +227,7 @@ func writeScimRead(res *restful.Response, attributes, excluded string, body inte
 }
 
 // scimAlwaysReturned are the attributes a response keeps whatever is asked.
-var scimAlwaysReturned = []string{"id", "schemas"}
+var scimAlwaysReturned = []string{"id", scimSchemas}
 
 // projectScim applies attributes, which overrides the attributes a resource
 // returns, or else excludedAttributes, which takes from them (RFC 7644
@@ -370,9 +370,9 @@ func writeScimError(res *restful.Response, status int, detail string) {
 		res.Header().Set("WWW-Authenticate", "Bearer")
 	}
 	writeScim(res, status, map[string]interface{}{
-		"schemas": []string{scimErrorSchema},
-		"status":  strconv.Itoa(status),
-		"detail":  detail,
+		scimSchemas: []string{scimErrorSchema},
+		"status":    strconv.Itoa(status),
+		"detail":    detail,
 	})
 }
 
@@ -382,7 +382,7 @@ func writeScimError(res *restful.Response, status int, detail string) {
 func writeScimFailure(res *restful.Response, err error) {
 	var e *service.ScimError
 	if errors.As(err, &e) {
-		body := map[string]interface{}{"schemas": []string{scimErrorSchema}, "status": strconv.Itoa(e.Status), "detail": e.Detail}
+		body := map[string]interface{}{scimSchemas: []string{scimErrorSchema}, "status": strconv.Itoa(e.Status), "detail": e.Detail}
 		if e.ScimType != "" {
 			body["scimType"] = e.ScimType
 		}
@@ -485,25 +485,45 @@ const (
 	scimSchemaSchema       = "urn:ietf:params:scim:schemas:core:2.0:Schema"
 )
 
+// The attributes SCIM's own resources and responses share (RFC 7643).
+const (
+	scimSchemas     = "schemas"
+	scimName        = "name"
+	scimDescription = "description"
+	scimSupported   = "supported"
+	scimMeta        = "meta"
+)
+
+// scimUser and scimGroup are the resource types served.
+const (
+	scimUser  = "User"
+	scimGroup = "Group"
+)
+
+// scimMetaOf is the meta attribute of a resource of resourceType at path under scimPrefix.
+func scimMetaOf(resourceType, path string) map[string]string {
+	return map[string]string{"resourceType": resourceType, "location": scimPrefix + path}
+}
+
 // scimResourceTypes is every resource type served, by name.
 // scimResourceTypesFor is every resource type served, by name; User carries
 // the enterprise extension where set keeps a department.
 func scimResourceTypesFor(set model.ScimSettings) map[string]map[string]interface{} {
 	user := map[string]interface{}{
-		"schemas": []string{scimResourceTypeSchema}, "id": "User", "name": "User", "endpoint": "/Users",
-		"description": "A person who signs in to VelaUX", "schema": apis.ScimUserSchema,
-		"meta": map[string]string{"resourceType": "ResourceType", "location": scimPrefix + "/ResourceTypes/User"},
+		scimSchemas: []string{scimResourceTypeSchema}, "id": scimUser, scimName: scimUser, "endpoint": "/Users",
+		scimDescription: "A person who signs in to VelaUX", "schema": apis.ScimUserSchema,
+		scimMeta: scimMetaOf("ResourceType", "/ResourceTypes/User"),
 	}
 	if set.Stores(model.ScimFieldDepartment) {
 		user["schemaExtensions"] = []map[string]interface{}{{"schema": apis.ScimEnterpriseUserSchema, "required": false}}
 	}
-	return map[string]map[string]interface{}{"User": user, "Group": scimGroupResourceType}
+	return map[string]map[string]interface{}{scimUser: user, scimGroup: scimGroupResourceType}
 }
 
 var scimGroupResourceType = map[string]interface{}{
-	"schemas": []string{scimResourceTypeSchema}, "id": "Group", "name": "Group", "endpoint": "/Groups",
-	"description": "A group whose members hold it in VelaUX", "schema": apis.ScimGroupSchema,
-	"meta": map[string]string{"resourceType": "ResourceType", "location": scimPrefix + "/ResourceTypes/Group"},
+	scimSchemas: []string{scimResourceTypeSchema}, "id": scimGroup, scimName: scimGroup, "endpoint": "/Groups",
+	scimDescription: "A group whose members hold it in VelaUX", "schema": apis.ScimGroupSchema,
+	scimMeta: scimMetaOf("ResourceType", "/ResourceTypes/Group"),
 }
 
 func (s *scim) searchEverything(_ *restful.Request, res *restful.Response) {
@@ -632,7 +652,7 @@ func (s *scim) deleteGroup(req *restful.Request, res *restful.Response) {
 }
 
 func scimAttribute(name, kind string, required bool, more ...func(map[string]interface{})) map[string]interface{} {
-	a := map[string]interface{}{"name": name, "type": kind, "multiValued": false, "required": required,
+	a := map[string]interface{}{scimName: name, "type": kind, "multiValued": false, "required": required,
 		"caseExact": false, "mutability": "readWrite", "returned": "default", "uniqueness": "none"}
 	for _, m := range more {
 		m(a)
@@ -677,24 +697,24 @@ func scimUserAttributes(set model.ScimSettings) []map[string]interface{} {
 func scimSchemasFor(set model.ScimSettings) map[string]map[string]interface{} {
 	out := map[string]map[string]interface{}{
 		apis.ScimUserSchema: {
-			"schemas": []string{scimSchemaSchema}, "id": apis.ScimUserSchema, "name": "User", "description": "A person who signs in to VelaUX",
+			scimSchemas: []string{scimSchemaSchema}, "id": apis.ScimUserSchema, scimName: scimUser, scimDescription: "A person who signs in to VelaUX",
 			"attributes": scimUserAttributes(set),
-			"meta":       map[string]string{"resourceType": "Schema", "location": scimPrefix + "/Schemas/" + apis.ScimUserSchema},
+			scimMeta:     scimMetaOf("Schema", "/Schemas/"+apis.ScimUserSchema),
 		},
 		apis.ScimGroupSchema: scimGroupSchema,
 	}
 	if set.Stores(model.ScimFieldDepartment) {
 		out[apis.ScimEnterpriseUserSchema] = map[string]interface{}{
-			"schemas": []string{scimSchemaSchema}, "id": apis.ScimEnterpriseUserSchema, "name": "EnterpriseUser", "description": "Where a person works",
+			scimSchemas: []string{scimSchemaSchema}, "id": apis.ScimEnterpriseUserSchema, scimName: "EnterpriseUser", scimDescription: "Where a person works",
 			"attributes": []map[string]interface{}{scimAttribute("department", "string", false)},
-			"meta":       map[string]string{"resourceType": "Schema", "location": scimPrefix + "/Schemas/" + apis.ScimEnterpriseUserSchema},
+			scimMeta:     scimMetaOf("Schema", "/Schemas/"+apis.ScimEnterpriseUserSchema),
 		}
 	}
 	return out
 }
 
 var scimGroupSchema = map[string]interface{}{
-	"schemas": []string{scimSchemaSchema}, "id": apis.ScimGroupSchema, "name": "Group", "description": "A group whose members hold it in VelaUX",
+	scimSchemas: []string{scimSchemaSchema}, "id": apis.ScimGroupSchema, scimName: scimGroup, scimDescription: "A group whose members hold it in VelaUX",
 	"attributes": []map[string]interface{}{
 		scimAttribute("displayName", "string", true, func(a map[string]interface{}) { a["uniqueness"] = "server" }),
 		scimAttribute("externalId", "string", false),
@@ -703,10 +723,10 @@ var scimGroupSchema = map[string]interface{}{
 			scimAttribute("display", "string", false, func(a map[string]interface{}) { a["mutability"] = "readOnly" }),
 			scimAttribute("$ref", "reference", false, func(a map[string]interface{}) {
 				a["mutability"] = "immutable"
-				a["referenceTypes"] = []string{"User"}
+				a["referenceTypes"] = []string{scimUser}
 			}))),
 	},
-	"meta": map[string]string{"resourceType": "Schema", "location": scimPrefix + "/Schemas/" + apis.ScimGroupSchema},
+	scimMeta: scimMetaOf("Schema", "/Schemas/"+apis.ScimGroupSchema),
 }
 
 func scimList(byKey map[string]map[string]interface{}) apis.ScimListResponse {

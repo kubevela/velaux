@@ -56,15 +56,30 @@ var defaultPluginResource = "plugin"
 // AdminRole is the admin role name
 const AdminRole = "admin"
 
-// The scopes, effect and action of the default permission templates.
+// The scopes, effects and actions of the default permission templates.
 const (
 	permissionScopeProject  = "project"
 	permissionScopePlatform = "platform"
 	permissionAllow         = "Allow"
+	permissionDeny          = "Deny"
 	actionDetail            = "detail"
 	actionList              = "list"
 	resourceCloudShell      = "cloudshell"
 )
+
+// The resources, and resource patterns, the default permissions and their checks name.
+const (
+	resourceAddon              = "addon"
+	resourceConfig             = "config"
+	resourceDefinition         = "definition"
+	resourceProject            = "project:{projectName}"
+	resourceProjectDefinitions = "project:{projectName}/definition:*"
+	resourceDefinitions        = "definition:*"
+	resourceHubs               = "hub:*"
+)
+
+// pathParamName is the path parameter of a resource whose routes call it {name}.
+const pathParamName = "name"
 
 // The read parts of a resource, each its own action so a role can grant one
 // without the whole resource.
@@ -120,6 +135,9 @@ const (
 	permDefinitionManagement = "definition-management"
 )
 
+// permRoleManagement manages roles and their members, in a project and on the platform.
+const permRoleManagement = "role-management"
+
 // defaultProjectPermissionTemplate are the permissions each project is given:
 // a View (list, detail) and a Management (everything) for each feature, and
 // Project View for the project itself, its members and roles.
@@ -127,7 +145,7 @@ var defaultProjectPermissionTemplate = []*model.PermissionTemplate{
 	{
 		Name:      permProjectView,
 		Alias:     "Project View",
-		Resources: []string{"project:{projectName}", "project:{projectName}/role:*", "project:{projectName}/projectUser:*", "project:{projectName}/permission:*"},
+		Resources: []string{resourceProject, "project:{projectName}/role:*", "project:{projectName}/projectUser:*", "project:{projectName}/permission:*"},
 		Actions:   []string{actionDetail, actionList},
 		Effect:    permissionAllow,
 		Scope:     permissionScopeProject,
@@ -183,7 +201,7 @@ var defaultProjectPermissionTemplate = []*model.PermissionTemplate{
 	{
 		Name:      permDefinitionView,
 		Alias:     "Definition View",
-		Resources: []string{"project:{projectName}/definition:*"},
+		Resources: []string{resourceProjectDefinitions},
 		Actions:   []string{actionDetail, actionList},
 		Effect:    permissionAllow,
 		Scope:     permissionScopeProject,
@@ -191,7 +209,7 @@ var defaultProjectPermissionTemplate = []*model.PermissionTemplate{
 	{
 		Name:      permDefinitionManagement,
 		Alias:     "Definition Management",
-		Resources: []string{"project:{projectName}/definition:*"},
+		Resources: []string{resourceProjectDefinitions},
 		Actions:   []string{"*"},
 		Effect:    permissionAllow,
 		Scope:     permissionScopeProject,
@@ -237,7 +255,7 @@ var defaultProjectPermissionTemplate = []*model.PermissionTemplate{
 		Scope:     permissionScopeProject,
 	},
 	{
-		Name:      "role-management",
+		Name:      permRoleManagement,
 		Alias:     "Role Management",
 		Resources: []string{"project:{projectName}/role:*", "project:{projectName}/projectUser:*", "project:{projectName}/permission:*", "project:{projectName}/permissionSet:*"},
 		Actions:   []string{"*"},
@@ -252,7 +270,7 @@ var defaultPlatformPermission = []*model.PermissionTemplate{
 		Alias:     "Disable CloudShell",
 		Resources: []string{resourceCloudShell},
 		Actions:   []string{"*"},
-		Effect:    "Deny",
+		Effect:    permissionDeny,
 		Scope:     permissionScopePlatform,
 	},
 	{
@@ -275,7 +293,7 @@ var defaultPlatformPermission = []*model.PermissionTemplate{
 		Name:      "project-list",
 		Alias:     "Project List",
 		Resources: []string{"project:*"},
-		Actions:   []string{"list"},
+		Actions:   []string{actionList},
 		Effect:    permissionAllow,
 		Scope:     permissionScopePlatform,
 	},
@@ -304,7 +322,7 @@ var defaultPlatformPermission = []*model.PermissionTemplate{
 		Scope:     permissionScopePlatform,
 	},
 	{
-		Name:      "role-management",
+		Name:      permRoleManagement,
 		Alias:     "Platform Role Management",
 		Resources: []string{"role:*", "permission:*", "permissionSet:*"},
 		Actions:   []string{"*"},
@@ -378,7 +396,7 @@ var defaultPlatformPermission = []*model.PermissionTemplate{
 	{
 		Name:      "global-definition-view",
 		Alias:     "Global Definition View",
-		Resources: []string{"definition:*"},
+		Resources: []string{resourceDefinitions},
 		Actions:   []string{actionDetail, actionList},
 		Effect:    permissionAllow,
 		Scope:     permissionScopePlatform,
@@ -386,7 +404,7 @@ var defaultPlatformPermission = []*model.PermissionTemplate{
 	{
 		Name:      "global-definition-management",
 		Alias:     "Global Definition Management",
-		Resources: []string{"definition:*"},
+		Resources: []string{resourceDefinitions},
 		Actions:   []string{"*"},
 		Effect:    permissionAllow,
 		Scope:     permissionScopePlatform,
@@ -474,7 +492,7 @@ var ResourceMaps = map[string]resourceMetadata{
 			"workflow": {
 				pathName: "workflowName",
 			},
-			"definition": {
+			resourceDefinition: {
 				pathName: "definitionName",
 			},
 			"report": {
@@ -489,7 +507,7 @@ var ResourceMaps = map[string]resourceMetadata{
 				pathName: "userName",
 			},
 			"applicationTemplate": {},
-			"config": {
+			resourceConfig: {
 				pathName: "configName",
 			},
 			"configTemplate": {
@@ -519,7 +537,7 @@ var ResourceMaps = map[string]resourceMetadata{
 			"namespace": {},
 		},
 	},
-	"addon": {
+	resourceAddon: {
 		pathName: "addonName",
 	},
 	"addonRegistry": {
@@ -572,26 +590,26 @@ var ResourceMaps = map[string]resourceMetadata{
 		pathName: "permissionName",
 	},
 	"systemSetting": {},
-	"definition": {
+	resourceDefinition: {
 		pathName: "definitionName",
 	},
 	"sharedWorkflow": {
 		pathName: "workflowName",
 	},
 	"defkit": {
-		pathName: "name",
+		pathName: pathParamName,
 	},
 	"package": {},
 	"configType": {
 		pathName: "configType",
 		subResources: map[string]resourceMetadata{
-			"config": {
-				pathName: "name",
+			resourceConfig: {
+				pathName: pathParamName,
 			},
 		},
 	},
 	resourceCloudShell: {},
-	"config":           {},
+	resourceConfig:     {},
 	"configTemplate":   {},
 	"plugin":           {},
 	"managePlugin":     {},
@@ -894,13 +912,13 @@ func setsOfKeyNames(names []string) ([]string, bool) {
 // migrateRoleManagementPermissionSets gives each Role Management permission
 // sets, on the platform and in each project.
 func migrateRoleManagementPermissionSets(ctx context.Context, p *rbacServiceImpl) error {
-	all, err := p.Store.List(ctx, &model.Permission{Name: "role-management"}, nil)
+	all, err := p.Store.List(ctx, &model.Permission{Name: permRoleManagement}, nil)
 	if err != nil {
 		return err
 	}
 	for _, entity := range all {
 		perm := entity.(*model.Permission)
-		if perm.Name != "role-management" {
+		if perm.Name != permRoleManagement {
 			continue
 		}
 		var changed bool
@@ -1045,10 +1063,10 @@ func missingPlatformPermissions(have map[string]bool) []datastore.Entity {
 // roles are given the new templates by migrateFeatureManagementGrants.
 func migrateFeaturePermissions(ctx context.Context, p *rbacServiceImpl) error {
 	add := map[string][]string{
-		permProjectView: {"project:{projectName}/workflow:*", "project:{projectName}/definition:*", "project:{projectName}/report:*", "project:{projectName}/query:*"},
+		permProjectView: {"project:{projectName}/workflow:*", resourceProjectDefinitions, "project:{projectName}/report:*", "project:{projectName}/query:*"},
 	}
 	remove := map[string][]string{
-		"app-management": {"project:{projectName}/workflow:*", "project:{projectName}/definition:*"},
+		"app-management": {"project:{projectName}/workflow:*", resourceProjectDefinitions},
 	}
 	created := []string{permWorkflowManagement, permDefinitionManagement}
 
@@ -1269,7 +1287,7 @@ func (p *rbacServiceImpl) GetUserPermissions(ctx context.Context, user *model.Us
 		Effect:    permissionAllow,
 	}, &model.Permission{
 		Name:      "hub-list",
-		Resources: []string{"hub:*"},
+		Resources: []string{resourceHubs},
 		Actions:   []string{actionList},
 		Effect:    permissionAllow,
 	})
@@ -1423,7 +1441,7 @@ func (p *rbacServiceImpl) CheckPerm(resource string, actions ...string) func(req
 
 // Config values are checked inside the config handlers, not by a route.
 func init() {
-	registerResourceAction("config", actionProperties)
+	registerResourceAction(resourceConfig, actionProperties)
 	registerResourceAction("project/config", actionProperties)
 }
 
@@ -2057,7 +2075,7 @@ func (p *rbacServiceImpl) SyncDefaultRoleAndUsersForProject(ctx context.Context,
 		}, &model.Role{
 			Name:        "project-admin",
 			Alias:       "Project Admin",
-			Permissions: []string{permProjectView, permAppView, permEnvView, permWorkflowView, permDefinitionView, permConfigView, permPipelineView, permReportView, "app-management", permWorkflowManagement, permDefinitionManagement, "env-management", "config-management", "pipeline-management", "role-management"},
+			Permissions: []string{permProjectView, permAppView, permEnvView, permWorkflowView, permDefinitionView, permConfigView, permPipelineView, permReportView, "app-management", permWorkflowManagement, permDefinitionManagement, "env-management", "config-management", "pipeline-management", permRoleManagement},
 			Project:     project.Name,
 		}, &model.Role{
 			Name:        "project-viewer",

@@ -79,3 +79,10 @@ func TestAKeyMayHaveItsOwnRate(t *testing.T) {
 	ok, _ = l.AllowWith("ci-bot", 100, 5)
 	assert.True(t, ok, "a changed rate takes effect")
 }
+
+// size is how many keys l holds.
+func (l *Limiter) size() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.keys)
+}

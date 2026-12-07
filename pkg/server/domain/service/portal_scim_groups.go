@@ -46,10 +46,9 @@ func signPortalGroups(key ed25519.PrivateKey, keyID, email string, groups []stri
 	if groups == nil {
 		groups = []string{}
 	}
-	return signPortalClaims(key, map[string]interface{}{
-		"iss": portalIssuer, "aud": keyID, "use": portalGroupsUse, "for": email, "groups": groups,
-		"iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
-	})
+	return signPortalClaims(key, portalClaims(keyID, now, lifetime, map[string]interface{}{
+		"use": portalGroupsUse, "for": email, "groups": groups,
+	}))
 }
 
 // groupsClaims are the claims of a portal's groups token.

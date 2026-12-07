@@ -239,7 +239,7 @@ func (p *portalTrustServiceImpl) UpdatePortalTrust(ctx context.Context, req apis
 // issuerURL is whether raw can be an issuer: https, or http on this machine.
 func issuerURL(raw string) bool {
 	u, err := url.Parse(raw)
-	return err == nil && u.Host != "" && (u.Scheme == "https" || (u.Scheme == "http" && isLoopback(u.Hostname())))
+	return err == nil && u.Host != "" && (u.Scheme == schemeHTTPS || (u.Scheme == schemeHTTP && isLoopback(u.Hostname())))
 }
 
 func (p *portalTrustServiceImpl) AllowsNames(ctx context.Context) bool {
@@ -460,7 +460,7 @@ func (p *portalTrustServiceImpl) takesRoles(ctx context.Context, level string, r
 			if err := p.Store.Get(ctx, perm); err != nil {
 				return false
 			}
-			if perm.Effect == "Deny" {
+			if perm.Effect == permissionDeny {
 				continue
 			}
 			if !viewOnly(perm) {
@@ -491,7 +491,7 @@ func (p *portalTrustServiceImpl) takesProjectRole(ctx context.Context, level, pr
 		if err := p.Store.Get(ctx, perm); err != nil {
 			return false
 		}
-		if perm.Effect != "Deny" && !viewActions(perm.Actions) {
+		if perm.Effect != permissionDeny && !viewActions(perm.Actions) {
 			return false
 		}
 	}
@@ -676,31 +676,38 @@ func (p *portalTrustServiceImpl) provider(ctx context.Context, issuer string) (*
 	return pr, nil
 }
 
+// portalClaims is claims with the issuer, audience, issue time and expiry of
+// a token a portal signs for keyID, lasting lifetime from now.
+func portalClaims(keyID string, now time.Time, lifetime time.Duration, claims map[string]interface{}) map[string]interface{} {
+	claims["iss"] = portalIssuer
+	claims["aud"] = keyID
+	claims["iat"] = now.Unix()
+	claims["exp"] = now.Add(lifetime).Unix()
+	return claims
+}
+
 // signPortalIdentity is a token a portal signs for one of its own users,
 // for one hub's key, lasting lifetime from now.
 func signPortalIdentity(key ed25519.PrivateKey, keyID, user, email string, now time.Time, lifetime time.Duration) (string, error) {
-	return signPortalClaims(key, map[string]interface{}{
-		"iss": portalIssuer, "aud": keyID, "sub": user, "email": email,
-		"iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
-	})
+	return signPortalClaims(key, portalClaims(keyID, now, lifetime, map[string]interface{}{
+		"sub": user, "email": email,
+	}))
 }
 
 // signPortalServiceAccount is a token a portal signs for one of its service
 // accounts, for one hub's key, lasting lifetime from now.
 func signPortalServiceAccount(key ed25519.PrivateKey, keyID, account string, now time.Time, lifetime time.Duration) (string, error) {
-	return signPortalClaims(key, map[string]interface{}{
-		"iss": portalIssuer, "aud": keyID, "sub": account, "svc": true,
-		"iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
-	})
+	return signPortalClaims(key, portalClaims(keyID, now, lifetime, map[string]interface{}{
+		"sub": account, "svc": true,
+	}))
 }
 
 // signPortalJob is a token a portal signs for one of its service accounts
 // that a CI job signed in as, for one hub's key, naming the job's token.
 func signPortalJob(key ed25519.PrivateKey, keyID, account, jobToken string, now time.Time, lifetime time.Duration) (string, error) {
-	return signPortalClaims(key, map[string]interface{}{
-		"iss": portalIssuer, "aud": keyID, "sub": account, "svc": true, "job": jobHash(jobToken),
-		"iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
-	})
+	return signPortalClaims(key, portalClaims(keyID, now, lifetime, map[string]interface{}{
+		"sub": account, "svc": true, "job": jobHash(jobToken),
+	}))
 }
 
 // portalLimitUse marks a token as a limit, never an identity.
@@ -710,10 +717,9 @@ const portalLimitUse = "limit"
 // permission sets and own rules a call made with a key or CI token is held
 // to. It names no one, so no hub takes it as an identity.
 func signPortalLimit(key ed25519.PrivateKey, keyID string, sets []string, rules []model.PermissionRule, now time.Time, lifetime time.Duration) (string, error) {
-	return signPortalClaims(key, map[string]interface{}{
-		"iss": portalIssuer, "aud": keyID, "use": portalLimitUse, "sets": sets, "rules": rules,
-		"iat": now.Unix(), "exp": now.Add(lifetime).Unix(),
-	})
+	return signPortalClaims(key, portalClaims(keyID, now, lifetime, map[string]interface{}{
+		"use": portalLimitUse, "sets": sets, "rules": rules,
+	}))
 }
 
 // limitClaims are the claims of a portal's limit token.

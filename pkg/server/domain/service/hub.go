@@ -18,14 +18,15 @@ package service
 import (
 	"context"
 	"errors"
-	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"net"
 	"net/url"
-	"sigs.k8s.io/yaml"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	velatypes "github.com/oam-dev/kubevela/apis/types"
+	"sigs.k8s.io/yaml"
 
 	"k8s.io/apimachinery/pkg/util/validation"
 
@@ -337,14 +338,20 @@ func checkHub(rawURL, key string, keyRequired bool) error {
 		return bcode.ErrHubKeyInvalid
 	}
 	u, err := url.Parse(rawURL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" {
+	if err != nil || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" {
 		return bcode.ErrHubURLInvalid
 	}
-	if u.Scheme == "http" && !isLoopback(u.Hostname()) {
+	if u.Scheme == schemeHTTP && !isLoopback(u.Hostname()) {
 		return bcode.ErrHubURLInvalid
 	}
 	return nil
 }
+
+// schemeHTTP and schemeHTTPS are the URL schemes of a web address.
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
 
 // isLoopback is a host that names this machine.
 func isLoopback(host string) bool {

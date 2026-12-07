@@ -288,7 +288,7 @@ func (d *definition) applyDefinition(req *restful.Request, res *restful.Response
 		bcode.ReturnError(req, res, err)
 		return
 	}
-	out, err := d.DefinitionService.ApplyDefinition(req.Request.Context(), req.PathParameter("definitionName"), applyReq, req.QueryParameter("dryRun") == "true")
+	out, err := d.DefinitionService.ApplyDefinition(req.Request.Context(), req.PathParameter("definitionName"), applyReq, queryFlag(req, "dryRun"))
 	if err != nil {
 		bcode.ReturnError(req, res, err)
 		return

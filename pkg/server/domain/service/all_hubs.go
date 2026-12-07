@@ -156,7 +156,7 @@ func (f *allHubsServiceImpl) hubsFor(ctx context.Context, read HubRead, user str
 func eachHub(n int, read func(i int)) {
 	slots := make(chan struct{}, maxHubReads)
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		slots <- struct{}{}
 		go func() {
@@ -541,7 +541,7 @@ var allHubsLists = map[string]allHubsList{
 	// A hub asked for no page lists every cluster it has.
 	"clusters": {path: "/api/v1/clusters", field: "clusters"},
 	"definitions": {path: "/api/v1/definitions", field: "definitions", params: map[string][]string{
-		"type": {"component", "trait", "policy", "workflowstep", "source"},
+		"type": {componentKind, traitKind, definitionTypePolicy, surfaceWorkflowStep, definitionTypeSource},
 	}, versionBy: &versionBy{spec: []string{"component", "trait", "policy", "workflowStep", "source"}}},
 	"addons": {path: "/api/v1/enabled_addon", field: "enabledAddons", versionBy: &versionBy{named: "version"}},
 }

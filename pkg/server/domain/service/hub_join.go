@@ -194,7 +194,7 @@ func (p *portalTrustServiceImpl) JoinPortal(ctx context.Context, cfg JoinConfig)
 		return nil
 	}
 	u, err := url.Parse(cfg.PortalURL)
-	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+	if err != nil || u.Host == "" || (u.Scheme != schemeHTTPS && (u.Scheme != schemeHTTP || !isLoopback(u.Hostname()))) {
 		return fmt.Errorf("the portal URL %q must be https (http only for localhost)", cfg.PortalURL)
 	}
 	client, err := portalClient(cfg.PortalCABundle)

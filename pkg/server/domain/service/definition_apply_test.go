@@ -29,9 +29,10 @@ import (
 	k8stypes "k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
+
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
-	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
 )
 
 func TestADefinitionSpecIsAppliedAsAWhole(t *testing.T) {

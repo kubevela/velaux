@@ -57,7 +57,7 @@ import (
 // readsComponents reports whether expressions on a surface may read
 // component.<name>: only a component's render can wait for its producer.
 func readsComponents(surface string) bool {
-	return surface == "component" || surface == "trait"
+	return surface == componentKind || surface == traitKind
 }
 
 // liveOutput is a component's applied objects as a read sees them: output is

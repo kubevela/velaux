@@ -124,10 +124,26 @@ func (s *tokenIntegrationServiceImpl) ApplyInstalled(ctx context.Context, ins []
 		errs = append(errs, err)
 	}
 
-	all, err := s.list(ctx)
+	settled, err := s.settleInstalled(ctx, seen, refused)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
+	errs = append(errs, settled...)
+	if err := s.retireAccounts(ctx, sets); err != nil {
+		errs = append(errs, err)
+	}
+	return errors.Join(errs...)
+}
+
+// settleInstalled removes each installed integration seen does not declare,
+// and disables each that was refused. It fails only when the integrations
+// cannot be listed; what fails for one integration is among the errors.
+func (s *tokenIntegrationServiceImpl) settleInstalled(ctx context.Context, seen map[string]int, refused map[string]bool) ([]error, error) {
+	all, err := s.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var errs []error
 	for _, in := range all {
 		switch {
 		case !in.Installed:
@@ -148,10 +164,7 @@ func (s *tokenIntegrationServiceImpl) ApplyInstalled(ctx context.Context, ins []
 			klog.Warningf("token integration %s disabled: the install's declaration of it cannot be applied", in.Name)
 		}
 	}
-	if err := s.retireAccounts(ctx, sets); err != nil {
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
+	return errs, nil
 }
 
 func rulesUsable(in apisv1.TokenIntegration, usable map[string]bool) bool {

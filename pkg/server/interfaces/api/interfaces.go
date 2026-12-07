@@ -54,6 +54,14 @@ func GetRegisteredAPI() []Interface {
 	return registeredAPI
 }
 
+// flagOn is how a request turns a boolean flag on, in a query parameter or a header.
+const flagOn = "true"
+
+// queryFlag reports whether req turns on the boolean query parameter name.
+func queryFlag(req *restful.Request, name string) bool {
+	return req.QueryParameter(name) == flagOn
+}
+
 func returns200(b *restful.RouteBuilder) {
 	b.Returns(http.StatusOK, "OK", apisv1.SimpleResponse{Status: "ok"})
 }

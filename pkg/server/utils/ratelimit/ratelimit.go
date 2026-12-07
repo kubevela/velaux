@@ -104,9 +104,3 @@ func (l *Limiter) allow(key string, every rate.Limit, burst int) (bool, time.Dur
 	}
 	return true, 0
 }
-
-func (l *Limiter) size() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.keys)
-}

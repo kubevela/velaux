@@ -48,7 +48,7 @@ func (r *releaseInstall) GetWebServiceRoute() *restful.WebService {
 	// properties would change, so it needs only to read. The name's path
 	// parameter is the one RBAC reads for that resource.
 	for kind, perm := range map[string][3]string{"addon": {"addon", "enable", "addonName"}, "crate": {"definition", "update", "definitionName"}} {
-		kind, param := kind, perm[2]
+		param := perm[2]
 		apply, read := r.RbacService.CheckPerm(perm[0], perm[1]), r.RbacService.CheckPerm(perm[0], "detail")
 		ws.Route(ws.PUT("/"+kind+"/{"+param+"}").To(func(req *restful.Request, res *restful.Response) { r.apply(kind, req.PathParameter(param), req, res) }).
 			Doc("pin an "+kind+" to a version from one of this hub's registries, installing it where it is not").
@@ -56,7 +56,7 @@ func (r *releaseInstall) GetWebServiceRoute() *restful.WebService {
 			Param(ws.PathParameter(param, "the "+kind+"'s name").DataType("string")).
 			Param(ws.QueryParameter("dryRun", "only say what would change").DataType("boolean")).
 			Filter(func(req *restful.Request, res *restful.Response, chain *restful.FilterChain) {
-				if req.QueryParameter("dryRun") == "true" {
+				if queryFlag(req, "dryRun") {
 					read(req, res, chain)
 					return
 				}
@@ -78,7 +78,7 @@ func (r *releaseInstall) apply(kind, name string, req *restful.Request, res *res
 		bcode.ReturnError(req, res, err)
 		return
 	}
-	out, err := r.ReleaseInstallService.ApplyInstall(req.Request.Context(), kind, name, body, req.QueryParameter("dryRun") == "true")
+	out, err := r.ReleaseInstallService.ApplyInstall(req.Request.Context(), kind, name, body, queryFlag(req, "dryRun"))
 	write(req, res, out, err)
 }
 

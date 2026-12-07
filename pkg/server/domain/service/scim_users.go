@@ -48,6 +48,25 @@ type ScimError struct {
 
 func (e *ScimError) Error() string { return e.Detail }
 
+// The kinds of problem a ScimError names.
+const (
+	scimInvalidValue = "invalidValue"
+	scimNoTarget     = "noTarget"
+	scimMutability   = "mutability"
+)
+
+// The operations of a SCIM PATCH, lower-cased.
+const (
+	scimOpAdd     = "add"
+	scimOpReplace = "replace"
+	scimOpRemove  = "remove"
+)
+
+// scimInvalid is a refusal of a value SCIM cannot take.
+func scimInvalid(detail string) error {
+	return &ScimError{Status: http.StatusBadRequest, ScimType: scimInvalidValue, Detail: detail}
+}
+
 func scimNotFound(id string) *ScimError {
 	return &ScimError{Status: http.StatusNotFound, Detail: fmt.Sprintf("user %q not found", id)}
 }
@@ -316,7 +335,7 @@ func (s *scimServiceImpl) CreateUser(ctx context.Context, in apisv1.ScimUser) (*
 	defer release()
 	email := emailOf(in)
 	if in.UserName == "" || email == "" {
-		return nil, &ScimError{Status: http.StatusBadRequest, ScimType: "invalidValue", Detail: "a user needs a userName and an email, which sign-in matches them by"}
+		return nil, &ScimError{Status: http.StatusBadRequest, ScimType: scimInvalidValue, Detail: "a user needs a userName and an email, which sign-in matches them by"}
 	}
 	if u, err := s.known(ctx, in.ExternalID, email); err != nil || u != nil {
 		if err != nil {
@@ -482,7 +501,7 @@ func (s *scimServiceImpl) setActive(ctx context.Context, u *model.User, active b
 		err = s.UserService.DisableUser(ctx, u)
 	}
 	if errors.Is(err, bcode.ErrLastAdmin) {
-		return &ScimError{Status: http.StatusBadRequest, ScimType: "mutability", Detail: "this is the last admin who can sign in, so they stay active"}
+		return &ScimError{Status: http.StatusBadRequest, ScimType: scimMutability, Detail: "this is the last admin who can sign in, so they stay active"}
 	}
 	return err
 }
@@ -499,7 +518,7 @@ func (s *scimServiceImpl) ReplaceUser(ctx context.Context, id string, in apisv1.
 	}
 	email := emailOf(in)
 	if in.UserName == "" || email == "" {
-		return nil, &ScimError{Status: http.StatusBadRequest, ScimType: "invalidValue", Detail: "a user needs a userName and an email, which sign-in matches them by"}
+		return nil, &ScimError{Status: http.StatusBadRequest, ScimType: scimInvalidValue, Detail: "a user needs a userName and an email, which sign-in matches them by"}
 	}
 	return s.save(ctx, u, in, email, true)
 }
@@ -520,7 +539,7 @@ func (s *scimServiceImpl) PatchUser(ctx context.Context, id string, patch apisv1
 		if err := applyScimUserOp(&in, op); err != nil {
 			return nil, err
 		}
-		removesDisplayName = removesDisplayName || strings.EqualFold(op.Op, "remove") && strings.EqualFold(op.Path, "displayName")
+		removesDisplayName = removesDisplayName || strings.EqualFold(op.Op, scimOpRemove) && strings.EqualFold(op.Path, "displayName")
 	}
 	return s.save(ctx, u, in, emailOf(in), removesDisplayName)
 }
@@ -528,45 +547,57 @@ func (s *scimServiceImpl) PatchUser(ctx context.Context, id string, patch apisv1
 // applyScimUserOp applies one PATCH operation to the attributes VelaUX keeps;
 // attributes it does not keep are passed over, since providers send them all.
 func applyScimUserOp(in *apisv1.ScimUser, op apisv1.ScimPatchOp) error {
-	invalid := func(detail string) error {
-		return &ScimError{Status: http.StatusBadRequest, ScimType: "invalidValue", Detail: detail}
-	}
 	kind := strings.ToLower(op.Op)
-	if kind != "add" && kind != "replace" && kind != "remove" {
-		return invalid(fmt.Sprintf("%q is not a PATCH operation", op.Op))
+	if kind != scimOpAdd && kind != scimOpReplace && kind != scimOpRemove {
+		return scimInvalid(fmt.Sprintf("%q is not a PATCH operation", op.Op))
 	}
 	if op.Path == "" {
-		if kind == "remove" {
-			return &ScimError{Status: http.StatusBadRequest, ScimType: "noTarget", Detail: "a remove names a path"}
-		}
-		var attrs map[string]json.RawMessage
-		if err := json.Unmarshal(op.Value, &attrs); err != nil {
-			return invalid("a PATCH without a path carries an object of attributes")
-		}
-		for path, value := range attrs {
-			if err := applyScimUserOp(in, apisv1.ScimPatchOp{Op: kind, Path: path, Value: value}); err != nil {
-				return err
-			}
-		}
-		return nil
+		return applyScimUserAttrs(in, kind, op)
 	}
-	if kind == "remove" && (strings.EqualFold(op.Path, "userName") || strings.EqualFold(op.Path, "emails") || strings.EqualFold(op.Path, "active")) {
+	if kind == scimOpRemove && (strings.EqualFold(op.Path, "userName") || strings.EqualFold(op.Path, "emails") || strings.EqualFold(op.Path, "active")) {
 		detail := op.Path + " is required"
 		if strings.EqualFold(op.Path, "active") {
 			detail = "a user is always active or not, so active cannot be removed"
 		}
-		return &ScimError{Status: http.StatusBadRequest, ScimType: "mutability", Detail: detail}
+		return &ScimError{Status: http.StatusBadRequest, ScimType: scimMutability, Detail: detail}
 	}
-	str := func() (string, error) {
-		if kind == "remove" {
-			return "", nil
-		}
-		var v string
-		if err := json.Unmarshal(op.Value, &v); err != nil {
-			return "", invalid(fmt.Sprintf("%s takes a string", op.Path))
-		}
-		return v, nil
+	return setScimUserAttr(in, kind, op)
+}
+
+// applyScimUserAttrs applies a PATCH operation without a path, whose value is
+// an object of attributes, one attribute at a time.
+func applyScimUserAttrs(in *apisv1.ScimUser, kind string, op apisv1.ScimPatchOp) error {
+	if kind == scimOpRemove {
+		return &ScimError{Status: http.StatusBadRequest, ScimType: scimNoTarget, Detail: "a remove names a path"}
 	}
+	var attrs map[string]json.RawMessage
+	if err := json.Unmarshal(op.Value, &attrs); err != nil {
+		return scimInvalid("a PATCH without a path carries an object of attributes")
+	}
+	for path, value := range attrs {
+		if err := applyScimUserOp(in, apisv1.ScimPatchOp{Op: kind, Path: path, Value: value}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// scimPatchString is the string a PATCH operation of kind sets, "" for a remove.
+func scimPatchString(kind string, op apisv1.ScimPatchOp) (string, error) {
+	if kind == scimOpRemove {
+		return "", nil
+	}
+	var v string
+	if err := json.Unmarshal(op.Value, &v); err != nil {
+		return "", scimInvalid(fmt.Sprintf("%s takes a string", op.Path))
+	}
+	return v, nil
+}
+
+// setScimUserAttr applies a PATCH operation of kind to the one attribute its
+// path names.
+func setScimUserAttr(in *apisv1.ScimUser, kind string, op apisv1.ScimPatchOp) error {
+	str := func() (string, error) { return scimPatchString(kind, op) }
 	name := func() *apisv1.ScimName {
 		if in.Name == nil {
 			in.Name = &apisv1.ScimName{}
@@ -578,7 +609,7 @@ func applyScimUserOp(in *apisv1.ScimUser, op apisv1.ScimPatchOp) error {
 	case "active":
 		var b apisv1.ScimBool
 		if err := json.Unmarshal(op.Value, &b); err != nil {
-			return invalid("active takes a boolean")
+			return scimInvalid("active takes a boolean")
 		}
 		in.Active = &b
 	case "username":
@@ -588,13 +619,13 @@ func applyScimUserOp(in *apisv1.ScimUser, op apisv1.ScimPatchOp) error {
 	case "displayname":
 		in.DisplayName, err = str()
 	case "name":
-		if kind == "remove" {
+		if kind == scimOpRemove {
 			in.Name = nil
 			return nil
 		}
 		var n apisv1.ScimName
 		if err := json.Unmarshal(op.Value, &n); err != nil {
-			return invalid("name takes an object")
+			return scimInvalid("name takes an object")
 		}
 		in.Name = &n
 	case "name.formatted":
@@ -606,13 +637,13 @@ func applyScimUserOp(in *apisv1.ScimUser, op apisv1.ScimPatchOp) error {
 	case "title":
 		in.Title, err = str()
 	case strings.ToLower(apisv1.ScimEnterpriseUserSchema):
-		if kind == "remove" {
+		if kind == scimOpRemove {
 			in.Enterprise = nil
 			return nil
 		}
 		var e apisv1.ScimEnterpriseUser
 		if err := json.Unmarshal(op.Value, &e); err != nil {
-			return invalid("the enterprise extension takes an object")
+			return scimInvalid("the enterprise extension takes an object")
 		}
 		in.Enterprise = &e
 	case strings.ToLower(apisv1.ScimEnterpriseUserSchema) + ":department":
@@ -623,23 +654,29 @@ func applyScimUserOp(in *apisv1.ScimUser, op apisv1.ScimPatchOp) error {
 	case "emails":
 		var emails []apisv1.ScimEmail
 		if err := json.Unmarshal(op.Value, &emails); err != nil {
-			return invalid("emails takes a list of emails")
+			return scimInvalid("emails takes a list of emails")
 		}
 		in.Emails = emails
 	case `emails[type eq "work"].value`, "emails[primary eq true].value", "emails.value":
 		var v string
 		if v, err = str(); err == nil {
-			if v == "" {
-				return invalid("a user keeps an email, which sign-in matches them by")
-			}
-			kind := "work"
-			if len(in.Emails) > 0 && in.Emails[0].Type != "" {
-				kind = in.Emails[0].Type
-			}
-			in.Emails = []apisv1.ScimEmail{{Value: v, Type: kind, Primary: true}}
+			return setScimUserEmail(in, v)
 		}
 	}
 	return err
+}
+
+// setScimUserEmail makes v the user's one email, keeping the type it had.
+func setScimUserEmail(in *apisv1.ScimUser, v string) error {
+	if v == "" {
+		return scimInvalid("a user keeps an email, which sign-in matches them by")
+	}
+	kind := "work"
+	if len(in.Emails) > 0 && in.Emails[0].Type != "" {
+		kind = in.Emails[0].Type
+	}
+	in.Emails = []apisv1.ScimEmail{{Value: v, Type: kind, Primary: true}}
+	return nil
 }
 
 func (s *scimServiceImpl) DeleteUser(ctx context.Context, id string) error {

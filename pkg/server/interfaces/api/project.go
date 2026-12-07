@@ -956,7 +956,7 @@ func (n *project) listDistributions(req *restful.Request, res *restful.Response)
 }
 
 func (n *project) deleteDistribution(req *restful.Request, res *restful.Response) {
-	keepCopies := req.QueryParameter("keepCopies") == "true"
+	keepCopies := queryFlag(req, "keepCopies")
 	err := n.ConfigService.DeleteConfigDistribution(req.Request.Context(), req.PathParameter("projectName"), req.PathParameter("distributionName"), keepCopies)
 	if err != nil {
 		bcode.ReturnError(req, res, err)

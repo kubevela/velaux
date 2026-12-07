@@ -121,7 +121,7 @@ func (f *allHubs) enabledUser(req *restful.Request, res *restful.Response, chain
 
 func (f *allHubs) applications(req *restful.Request, res *restful.Response) {
 	user, _ := req.Request.Context().Value(&apis.CtxKeyUser).(string)
-	if req.QueryParameter("stream") == "true" {
+	if queryFlag(req, "stream") {
 		stream(req, res, func(emit func(interface{})) error {
 			return f.AllHubsService.StreamApplications(req.Request.Context(), user, hubRead(req), func(p *apis.AllHubsApplicationsResponse) { emit(p) })
 		})
@@ -143,7 +143,7 @@ func (f *allHubs) applications(req *restful.Request, res *restful.Response) {
 func (f *allHubs) list(req *restful.Request, res *restful.Response) {
 	user, _ := req.Request.Context().Value(&apis.CtxKeyUser).(string)
 	params := map[string]string{"type": req.QueryParameter("type")}
-	if req.QueryParameter("stream") == "true" {
+	if queryFlag(req, "stream") {
 		stream(req, res, func(emit func(interface{})) error {
 			return f.AllHubsService.StreamList(req.Request.Context(), user, req.PathParameter("resource"), params, hubRead(req), func(p *apis.AllHubsListResponse) { emit(p) })
 		})
@@ -184,7 +184,7 @@ func queryList(req *restful.Request, name string) []string {
 
 // hubRead is the hub and freshness a read across hubs asks for.
 func hubRead(req *restful.Request) service.HubRead {
-	return service.HubRead{Hub: req.QueryParameter("hub"), Fresh: req.QueryParameter("fresh") == "true"}
+	return service.HubRead{Hub: req.QueryParameter("hub"), Fresh: queryFlag(req, "fresh")}
 }
 
 // stream writes each part run emits as a line of NDJSON, flushed as it comes.
@@ -217,6 +217,9 @@ func stream(req *restful.Request, res *restful.Response, run func(emit func(inte
 	}
 }
 
+// pageByName is the one order, and the one grouping, a paged read across hubs takes.
+const pageByName = "name"
+
 // hubPage is the page a read across hubs asks for, and whether it asks for
 // one at all: a limit pages it.
 func hubPage(req *restful.Request) (service.HubPage, bool, error) {
@@ -226,7 +229,7 @@ func hubPage(req *restful.Request) (service.HubPage, bool, error) {
 	}
 	limit, err := strconv.Atoi(raw)
 	order, group := req.QueryParameter("order"), req.QueryParameter("group")
-	if err != nil || limit < 1 || (order != "" && order != "name") || (group != "" && group != "name") {
+	if err != nil || limit < 1 || (order != "" && order != pageByName) || (group != "" && group != pageByName) {
 		return service.HubPage{}, false, bcode.ErrAllHubsPage
 	}
 	list := func(name string) []string { return queryList(req, name) }
@@ -237,7 +240,7 @@ func hubPage(req *restful.Request) (service.HubPage, bool, error) {
 		HubLabels: list("hubLabels"),
 		Labels:    list("labels"),
 		Health:    req.QueryParameter("health"),
-		ByName:    order == "name",
-		Group:     group == "name",
+		ByName:    order == pageByName,
+		Group:     group == pageByName,
 	}, true, nil
 }

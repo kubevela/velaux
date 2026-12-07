@@ -34,11 +34,11 @@ import (
 
 // clusterResources are the platform resources a non-admin changes on the cluster as themselves,
 // in their roles' groups. The rest are VelaUX's own records, or written by VelaUX itself.
-var clusterResources = []string{"*", "cluster", "addon", "addonRegistry", "config", "definition", "sharedWorkflow", "defkit", "package"}
+var clusterResources = []string{"*", "cluster", resourceAddon, "addonRegistry", resourceConfig, resourceDefinition, "sharedWorkflow", "defkit", "package"}
 
 // writesToCluster tells whether perm lets a role change something on the cluster.
 func writesToCluster(perm *model.Permission) bool {
-	if perm.Effect == "Deny" {
+	if perm.Effect == permissionDeny {
 		return false
 	}
 	writes := slices.ContainsFunc(perm.Actions, func(a string) bool {

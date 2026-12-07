@@ -216,7 +216,7 @@ func memberNames(members []apisv1.ScimMember) []string {
 // had (was) or has now up to date.
 func (s *scimServiceImpl) write(ctx context.Context, g *model.ScimGroup, was []string, name, externalID string, members []string, isNew bool) error {
 	if strings.TrimSpace(name) == "" {
-		return &ScimError{Status: http.StatusBadRequest, ScimType: "invalidValue", Detail: "a group needs a displayName"}
+		return &ScimError{Status: http.StatusBadRequest, ScimType: scimInvalidValue, Detail: "a group needs a displayName"}
 	}
 	groups, err := s.allGroups(ctx)
 	if err != nil {
@@ -232,7 +232,7 @@ func (s *scimServiceImpl) write(ctx context.Context, g *model.ScimGroup, was []s
 	var kept []string
 	for _, m := range uniqueSorted(members) {
 		if strings.TrimSpace(m) == "" {
-			return &ScimError{Status: http.StatusBadRequest, ScimType: "invalidValue", Detail: "each member needs a value, the user's id"}
+			return &ScimError{Status: http.StatusBadRequest, ScimType: scimInvalidValue, Detail: "each member needs a value, the user's id"}
 		}
 		if _, err := s.person(ctx, m); err != nil {
 			var e *ScimError
@@ -240,7 +240,7 @@ func (s *scimServiceImpl) write(ctx context.Context, g *model.ScimGroup, was []s
 			case !errors.As(err, &e) || e.Status != http.StatusNotFound:
 				return err
 			case !slices.Contains(was, m):
-				return &ScimError{Status: http.StatusBadRequest, ScimType: "invalidValue", Detail: fmt.Sprintf("member %q is not a user here", m)}
+				return &ScimError{Status: http.StatusBadRequest, ScimType: scimInvalidValue, Detail: fmt.Sprintf("member %q is not a user here", m)}
 			}
 			continue
 		}
@@ -329,7 +329,7 @@ func (s *scimServiceImpl) keepAnAdmin(ctx context.Context, after []*model.ScimGr
 			return nil
 		}
 	}
-	return &ScimError{Status: http.StatusBadRequest, ScimType: "mutability", Detail: "this would leave no admin who can sign in; make another admin first"}
+	return &ScimError{Status: http.StatusBadRequest, ScimType: scimMutability, Detail: "this would leave no admin who can sign in; make another admin first"}
 }
 
 // without is groups with the one whose ID is id left out.
@@ -385,20 +385,17 @@ var memberPath = regexp.MustCompile(`^(?i:members)\[\s*(?i:value)\s+(?i:eq)\s+"(
 
 // applyScimGroupOp applies one PATCH operation to a group's name, external id and members.
 func applyScimGroupOp(name, externalID *string, members *[]string, op apisv1.ScimPatchOp) error {
-	invalid := func(detail string) error {
-		return &ScimError{Status: http.StatusBadRequest, ScimType: "invalidValue", Detail: detail}
-	}
 	kind := strings.ToLower(op.Op)
-	if kind != "add" && kind != "replace" && kind != "remove" {
-		return invalid(fmt.Sprintf("%q is not a PATCH operation", op.Op))
+	if kind != scimOpAdd && kind != scimOpReplace && kind != scimOpRemove {
+		return scimInvalid(fmt.Sprintf("%q is not a PATCH operation", op.Op))
 	}
 	if op.Path == "" {
-		if kind == "remove" {
-			return &ScimError{Status: http.StatusBadRequest, ScimType: "noTarget", Detail: "a remove names a path"}
+		if kind == scimOpRemove {
+			return &ScimError{Status: http.StatusBadRequest, ScimType: scimNoTarget, Detail: "a remove names a path"}
 		}
 		var attrs map[string]json.RawMessage
 		if err := json.Unmarshal(op.Value, &attrs); err != nil {
-			return invalid("a PATCH without a path carries an object of attributes")
+			return scimInvalid("a PATCH without a path carries an object of attributes")
 		}
 		for path, value := range attrs {
 			if strings.EqualFold(path, "id") || strings.EqualFold(path, "schemas") || strings.EqualFold(path, "meta") {
@@ -411,21 +408,21 @@ func applyScimGroupOp(name, externalID *string, members *[]string, op apisv1.Sci
 		return nil
 	}
 	if m := memberPath.FindStringSubmatch(op.Path); m != nil {
-		if kind != "remove" {
-			return invalid("a member is added to members, not to members[...]")
+		if kind != scimOpRemove {
+			return scimInvalid("a member is added to members, not to members[...]")
 		}
 		*members = slices.DeleteFunc(*members, func(n string) bool { return n == m[1] })
 		return nil
 	}
-	if kind == "remove" && strings.EqualFold(op.Path, "displayName") {
-		return &ScimError{Status: http.StatusBadRequest, ScimType: "mutability", Detail: "displayName is required"}
+	if kind == scimOpRemove && strings.EqualFold(op.Path, "displayName") {
+		return &ScimError{Status: http.StatusBadRequest, ScimType: scimMutability, Detail: "displayName is required"}
 	}
 	switch strings.ToLower(op.Path) {
 	case "displayname", "externalid":
 		var v string
-		if kind != "remove" {
+		if kind != scimOpRemove {
 			if err := json.Unmarshal(op.Value, &v); err != nil {
-				return invalid(fmt.Sprintf("%s takes a string", op.Path))
+				return scimInvalid(fmt.Sprintf("%s takes a string", op.Path))
 			}
 		}
 		if strings.EqualFold(op.Path, "displayname") {
@@ -437,14 +434,14 @@ func applyScimGroupOp(name, externalID *string, members *[]string, op apisv1.Sci
 		var given []apisv1.ScimMember
 		if len(op.Value) > 0 && string(op.Value) != "null" {
 			if err := json.Unmarshal(op.Value, &given); err != nil {
-				return invalid("members takes a list of members")
+				return scimInvalid("members takes a list of members")
 			}
 		}
 		names := memberNames(given)
 		switch {
-		case kind == "add":
+		case kind == scimOpAdd:
 			*members = append(*members, names...)
-		case kind == "replace":
+		case kind == scimOpReplace:
 			*members = names
 		case len(names) == 0:
 			*members = nil

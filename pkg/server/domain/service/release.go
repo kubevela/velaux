@@ -77,10 +77,10 @@ func NewReleaseService() ReleaseService {
 // definitionTypes is each definition kind's type, and the field of a listed
 // definition of that type holding its spec.
 var definitionTypes = map[string]struct{ typ, field string }{
-	"ComponentDefinition":    {"component", "component"},
-	"TraitDefinition":        {"trait", "trait"},
-	"PolicyDefinition":       {"policy", "policy"},
-	"WorkflowStepDefinition": {"workflowstep", "workflowStep"},
+	"ComponentDefinition":    {componentKind, "component"},
+	"TraitDefinition":        {traitKind, "trait"},
+	"PolicyDefinition":       {definitionTypePolicy, "policy"},
+	"WorkflowStepDefinition": {surfaceWorkflowStep, "workflowStep"},
 }
 
 // releaseHubsAtOnce bounds the hubs one step is checked or applied on at a time.
@@ -133,8 +133,11 @@ func (r *releaseServiceImpl) StageWatchedRelease(ctx context.Context, user, watc
 	return releaseDTO(release), nil
 }
 
+// releaseDefinition is the kind of a release of a definition.
+const releaseDefinition = "definition"
+
 // installKindsReleased is the kinds of install a release pins on each hub.
-var installKindsReleased = map[string]bool{"addon": true, "crate": true}
+var installKindsReleased = map[string]bool{installAddon: true, installCrate: true}
 
 // releaseOf is the release req stages: a definition, its version a digest of
 // its spec, or an addon or crate, its version the tag.
@@ -166,14 +169,14 @@ func releaseOf(req apisv1.StageReleaseRequest) (*model.Release, error) {
 	}
 	item, _ := json.Marshal(map[string]json.RawMessage{"name": json.RawMessage(`"` + obj.Metadata.Name + `"`), def.field: obj.Spec})
 	return &model.Release{
-		Kind: "definition", Type: def.typ, Name: obj.Metadata.Name, Spec: obj.Spec,
+		Kind: releaseDefinition, Type: def.typ, Name: obj.Metadata.Name, Spec: obj.Spec,
 		Version: allHubsLists["definitions"].versionBy.of(item).id,
 	}, nil
 }
 
 // hubCall is the path on a hub that applies release, and what it is sent.
 func hubCall(release *model.Release) (string, interface{}) {
-	if release.Kind == "definition" {
+	if release.Kind == releaseDefinition {
 		return "/api/v1/definitions/" + url.PathEscape(release.Name), apisv1.ApplyDefinitionRequest{Type: release.Type, Spec: release.Spec, Release: release.ID}
 	}
 	var body apisv1.ApplyInstallRequest
@@ -380,7 +383,7 @@ func (r *releaseServiceImpl) applyStep(ctx context.Context, user string, release
 			switch out.Drift {
 			case apisv1.DefinitionDriftUnreleased:
 				detail := "the hub holds a version no release put there"
-				if release.Kind != "definition" {
+				if release.Kind != releaseDefinition {
 					detail = "installed on the hub outside rollouts; deploying takes it over"
 				}
 				found[j] = &model.ReleaseConflict{ID: apisv1.ConflictDrift + "/" + h.Hub, Kind: apisv1.ConflictDrift, Hub: h.Hub, Step: i, Detail: detail}

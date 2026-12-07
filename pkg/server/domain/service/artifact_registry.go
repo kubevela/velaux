@@ -88,7 +88,7 @@ func parseRegistryURL(raw string, plainHTTP bool) (host, prefix string, err erro
 }
 
 func (s *artifactRegistryServiceImpl) ListArtifactRegistries(ctx context.Context) (*apisv1.ListArtifactRegistriesResponse, error) {
-	entities, err := s.Store.List(ctx, &model.ArtifactRegistry{}, &datastore.ListOptions{SortBy: []datastore.SortOption{{Key: "name", Order: datastore.SortOrderAscending}}})
+	entities, err := s.Store.List(ctx, &model.ArtifactRegistry{}, &datastore.ListOptions{SortBy: []datastore.SortOption{{Key: keyName, Order: datastore.SortOrderAscending}}})
 	if err != nil {
 		return nil, err
 	}

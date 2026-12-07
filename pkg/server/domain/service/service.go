@@ -22,8 +22,9 @@ import (
 	"math/rand"
 	"time"
 
-	"github.com/kubevela/velaux/pkg/server/config"
 	"k8s.io/klog/v2"
+
+	"github.com/kubevela/velaux/pkg/server/config"
 )
 
 // needInitData register the service that need to init data

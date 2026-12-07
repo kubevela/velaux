@@ -540,7 +540,7 @@ func serviceKeyCheck(req *http.Request, res http.ResponseWriter, token string) b
 	if ceiling != "" {
 		ctx = service.WithPortalCeiling(ctx, ceiling)
 	}
-	if req.Header.Get(service.BackgroundHeader) == "true" {
+	if req.Header.Get(service.BackgroundHeader) == flagOn {
 		ctx = service.WithBackground(ctx)
 	}
 	*req = *req.WithContext(ctx)

@@ -61,7 +61,7 @@ func JobTokenFrom(ctx context.Context) string {
 
 // portalViewable is the resources a platform role may view on the portal's
 // word at PortalRolesView: none of them hold secrets.
-var portalViewable = map[string]bool{"definition": true, "cluster": true, "namespace": true, "target": true, "addon": true, "addonRegistry": true, "project": true}
+var portalViewable = map[string]bool{resourceDefinition: true, "cluster": true, "namespace": true, "target": true, resourceAddon: true, "addonRegistry": true, "project": true}
 
 // viewOnly is whether perm only lists or views resources in portalViewable.
 func viewOnly(perm *model.Permission) bool {
@@ -82,7 +82,7 @@ func viewActions(actions []string) bool {
 		return false
 	}
 	for _, a := range actions {
-		if a != "list" && a != "detail" {
+		if a != actionList && a != actionDetail {
 			return false
 		}
 	}

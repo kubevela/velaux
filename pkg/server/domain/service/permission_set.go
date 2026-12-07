@@ -60,7 +60,7 @@ var builtInPermissionSets = []*model.PermissionSet{
 		Name: "health-reader", Alias: "Health Reader",
 		Description: "Each application's health, and the projects it is in.",
 		Rules: []model.PermissionRule{
-			{Resources: []string{"project:{projectName}"}, Actions: []string{actionDetail, actionList}},
+			{Resources: []string{resourceProject}, Actions: []string{actionDetail, actionList}},
 			{Resources: []string{"project:{projectName}/application:*"}, Actions: []string{actionList, actionHealth}},
 		},
 	},
@@ -68,7 +68,7 @@ var builtInPermissionSets = []*model.PermissionSet{
 		Name: "catalog-reader", Alias: "Catalog Reader",
 		Description: "Projects, applications and environments as entities, with their health; no specs or values.",
 		Rules: []model.PermissionRule{
-			{Resources: []string{"project:{projectName}"}, Actions: []string{actionDetail, actionList}},
+			{Resources: []string{resourceProject}, Actions: []string{actionDetail, actionList}},
 			{Resources: []string{"project:{projectName}/application:*"}, Actions: []string{actionList, actionDetail, actionHealth}},
 			{Resources: []string{"project:{projectName}/environment:*"}, Actions: []string{actionList, actionDetail}},
 		},
@@ -77,9 +77,9 @@ var builtInPermissionSets = []*model.PermissionSet{
 		Name: "schema-reader", Alias: "Schema Reader",
 		Description: "Definition and config template schemas, for forms and validation.",
 		Rules: []model.PermissionRule{
-			{Resources: []string{"definition:*"}, Actions: []string{actionList, actionSchema}},
+			{Resources: []string{resourceDefinitions}, Actions: []string{actionList, actionSchema}},
 			{Resources: []string{"configTemplate:*"}, Actions: []string{actionList, actionSchema}},
-			{Resources: []string{"project:{projectName}/definition:*"}, Actions: []string{actionList, actionSchema}},
+			{Resources: []string{resourceProjectDefinitions}, Actions: []string{actionList, actionSchema}},
 			{Resources: []string{"project:{projectName}/configTemplate:*"}, Actions: []string{actionList, actionSchema}},
 		},
 	},
@@ -109,7 +109,7 @@ var keySets = []*model.PermissionSet{
 	},
 	{
 		Name: "projects-read", Alias: "Projects (read)", Description: "Read projects, not their members, configs or secrets.",
-		Rules: []model.PermissionRule{{Resources: []string{"project:{projectName}"}, Actions: []string{actionList, actionDetail}}},
+		Rules: []model.PermissionRule{{Resources: []string{resourceProject}, Actions: []string{actionList, actionDetail}}},
 	},
 	{
 		Name: "clusters-read", Alias: "Clusters (read)", Description: "Read clusters.",
@@ -117,37 +117,37 @@ var keySets = []*model.PermissionSet{
 	},
 	{
 		Name: "definitions-read", Alias: "Definitions (read)", Description: "Read definitions and releases.",
-		Rules: []model.PermissionRule{{Resources: []string{"definition:*", "release:*"}, Actions: []string{actionList, actionDetail}}},
+		Rules: []model.PermissionRule{{Resources: []string{resourceDefinitions, "release:*"}, Actions: []string{actionList, actionDetail}}},
 	},
 	{
 		Name: "addons-read", Alias: "Addons (read)", Description: "Read addons and which are enabled, not their status, which holds their args.",
 		Rules: []model.PermissionRule{
 			{Resources: []string{"addon:*"}, Actions: []string{actionList, actionDetail}},
-			{Resources: []string{"addon:*"}, Actions: []string{actionStatus}, Effect: "Deny"},
+			{Resources: []string{"addon:*"}, Actions: []string{actionStatus}, Effect: permissionDeny},
 		},
 	},
 	{
 		Name: "definitions-write", Alias: "Definitions (roll out)", Description: "Apply a global definition's spec, and stage and move releases.",
 		Rules: []model.PermissionRule{
-			{Resources: []string{"definition:*"}, Actions: []string{actionApply}},
+			{Resources: []string{resourceDefinitions}, Actions: []string{actionApply}},
 			{Resources: []string{"release:*"}, Actions: []string{"create", "update"}},
 		},
 	},
 	{
 		Name: "hubs-read", Alias: "Hubs (read)", Description: "Read a Global Portal's hubs.",
-		Rules: []model.PermissionRule{{Resources: []string{"hub:*"}, Actions: []string{actionList, actionDetail}}},
+		Rules: []model.PermissionRule{{Resources: []string{resourceHubs}, Actions: []string{actionList, actionDetail}}},
 	},
 	{
 		Name: "hubs-write", Alias: "Hubs (add and edit)", Description: "Add and edit a Global Portal's hubs.",
-		Rules: []model.PermissionRule{{Resources: []string{"hub:*"}, Actions: []string{"create", "update"}}},
+		Rules: []model.PermissionRule{{Resources: []string{resourceHubs}, Actions: []string{"create", "update"}}},
 	},
 	{
 		Name: "hubs-delete", Alias: "Hubs (remove)", Description: "Remove a Global Portal's hubs.",
-		Rules: []model.PermissionRule{{Resources: []string{"hub:*"}, Actions: []string{"delete"}}},
+		Rules: []model.PermissionRule{{Resources: []string{resourceHubs}, Actions: []string{"delete"}}},
 	},
 	{
 		Name: "hubs-join", Alias: "Hubs (join tokens)", Description: "Mint the tokens hubs join a Global Portal with.",
-		Rules: []model.PermissionRule{{Resources: []string{"hub:*"}, Actions: []string{"join"}}},
+		Rules: []model.PermissionRule{{Resources: []string{resourceHubs}, Actions: []string{"join"}}},
 	},
 }
 
@@ -410,7 +410,7 @@ func grantedPermissions(ctx context.Context, store datastore.DataStore, user *mo
 		}
 		everywhere := g.Project == model.AllProjects
 		inProject := !everywhere && projectName != "" && g.Project == projectName
-		if !inProject && !(everywhere && withPlatform) {
+		if !inProject && (!everywhere || !withPlatform) {
 			continue
 		}
 		set, ok := sets[g.Set]
@@ -468,7 +468,7 @@ func grantedTo(g *model.PermissionSetGrant, user *model.User) bool {
 // granted in.
 func onProject(rule model.PermissionRule) bool {
 	for _, r := range rule.Resources {
-		if r != "project:{projectName}" && !strings.HasPrefix(r, "project:{projectName}/") {
+		if r != resourceProject && !strings.HasPrefix(r, "project:{projectName}/") {
 			return false
 		}
 	}
@@ -489,7 +489,7 @@ func validPermissionSet(req apisv1.PermissionSetRequest) error {
 
 // validRule is whether r names resources and actions, and Allow, Deny or no effect.
 func validRule(r apisv1.PermissionRule) bool {
-	return len(r.Resources) > 0 && len(r.Actions) > 0 && (r.Effect == "" || r.Effect == "Allow" || r.Effect == "Deny")
+	return len(r.Resources) > 0 && len(r.Actions) > 0 && (r.Effect == "" || r.Effect == permissionAllow || r.Effect == permissionDeny)
 }
 
 // dtoRules is rules as the API writes them; none is nil.

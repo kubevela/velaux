@@ -134,7 +134,9 @@ const (
 	kindPolicyDefinition       = "PolicyDefinition"
 	kindSourceDefinition       = "SourceDefinition"
 
-	// definitionTypeSource is the type name VelaUX's API gives a SourceDefinition.
+	// definitionTypePolicy and definitionTypeSource are the type names VelaUX's API gives a
+	// PolicyDefinition and a SourceDefinition.
+	definitionTypePolicy = "policy"
 	definitionTypeSource = "source"
 
 	// LabelDefinitionScope is the label key for definition scope, with this key, we know if the definition is for Application or WorkflowRun
@@ -360,10 +362,10 @@ func getKindAndVersion(defType string) (apiVersion, kind string, err error) {
 	case traitKind:
 		return definitionAPIVersion, kindTraitDefinition, nil
 
-	case "workflowstep":
+	case surfaceWorkflowStep:
 		return definitionAPIVersion, kindWorkflowStepDefinition, nil
 
-	case "policy":
+	case definitionTypePolicy:
 		return definitionAPIVersion, kindPolicyDefinition, nil
 
 	case definitionTypeSource:
@@ -888,10 +890,10 @@ func policyScope(policyType string, scope v1beta1.PolicyScope) string {
 // revisionTypes are the definition types a DefinitionRevision records, by the
 // type name VelaUX's API uses.
 var revisionTypes = map[string]common.DefinitionType{
-	"component":          common.ComponentType,
-	"trait":              common.TraitType,
-	"policy":             common.PolicyType,
-	"workflowstep":       common.WorkflowStepType,
+	componentKind:        common.ComponentType,
+	traitKind:            common.TraitType,
+	definitionTypePolicy: common.PolicyType,
+	surfaceWorkflowStep:  common.WorkflowStepType,
 	definitionTypeSource: common.SourceType,
 }
 
@@ -960,9 +962,9 @@ func scopeOfNamespace(namespace string) string {
 // component named name renders behind, if any, is on, as the controller has it.
 func componentGateOn(name string) bool {
 	switch name {
-	case "crate":
+	case installCrate:
 		return utilfeature.DefaultFeatureGate.Enabled(features.EnableCrateComponent)
-	case "addon":
+	case installAddon:
 		return utilfeature.DefaultFeatureGate.Enabled(features.EnableAddonComponent)
 	default:
 		return true

@@ -201,12 +201,12 @@ func (d *definitionServiceImpl) capabilityOf(ctx context.Context, name, defType 
 		if exampleURL, err = get(def); err == nil {
 			capability, err = docgen.GetCapabilityByTraitDefinitionObject(*def)
 		}
-	case "workflowstep":
+	case surfaceWorkflowStep:
 		def := &v1beta1.WorkflowStepDefinition{}
 		if exampleURL, err = get(def); err == nil {
 			capability, err = docgen.GetCapabilityByWorkflowStepDefinitionObject(*def)
 		}
-	case "policy":
+	case definitionTypePolicy:
 		def := &v1beta1.PolicyDefinition{}
 		if exampleURL, err = get(def); err == nil {
 			capability, err = docgen.GetCapabilityByPolicyDefinitionObject(*def)
@@ -230,7 +230,7 @@ func (d *definitionServiceImpl) capabilityOf(ctx context.Context, name, defType 
 // cannot be read is left out.
 func fetchExample(ctx context.Context, raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+	if err != nil || (u.Scheme != schemeHTTP && u.Scheme != schemeHTTPS) {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, exampleTimeout)

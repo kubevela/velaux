@@ -112,7 +112,7 @@ const surfaceWorkflowStep = "workflowstep"
 // the surface is one expressions may be written on.
 func contextFor(surface string) (propexpr.ContextSchema, bool) {
 	if surface == surfaceSource {
-		return propexpr.ContextFor("component"), true
+		return propexpr.ContextFor(componentKind), true
 	}
 	return propexpr.ContextFor(surface), propexpr.SurfaceDeclared(surface)
 }

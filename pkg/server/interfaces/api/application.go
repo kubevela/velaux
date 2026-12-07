@@ -966,7 +966,7 @@ func (c *application) listApplications(req *restful.Request, res *restful.Respon
 		Query:      req.QueryParameter("query"),
 		Labels:     labels,
 		Addons:     req.QueryParameter("addons"),
-		WithStatus: req.QueryParameter("withStatus") == "true",
+		WithStatus: queryFlag(req, "withStatus"),
 	})
 	if err != nil {
 		bcode.ReturnError(req, res, err)
@@ -1703,7 +1703,7 @@ func (c *application) createApplicationEnv(req *restful.Request, res *restful.Re
 
 func (c *application) deleteApplicationEnv(req *restful.Request, res *restful.Response) {
 	app := req.Request.Context().Value(&apis.CtxKeyApplication).(*model.Application)
-	err := c.EnvBindingService.DeleteEnvBinding(req.Request.Context(), app, req.PathParameter("envName"), req.QueryParameter("keepWorkflow") == "true")
+	err := c.EnvBindingService.DeleteEnvBinding(req.Request.Context(), app, req.PathParameter("envName"), queryFlag(req, "keepWorkflow"))
 	if err != nil {
 		bcode.ReturnError(req, res, err)
 		return

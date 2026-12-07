@@ -136,7 +136,7 @@ func newestTag(tags []string, constraint *semver.Constraints, after string) stri
 }
 
 func (s *releaseWatchServiceImpl) ListReleaseWatches(ctx context.Context) (*apisv1.ListReleaseWatchesResponse, error) {
-	entities, err := s.Store.List(ctx, &model.ReleaseWatch{}, &datastore.ListOptions{SortBy: []datastore.SortOption{{Key: "name", Order: datastore.SortOrderAscending}}})
+	entities, err := s.Store.List(ctx, &model.ReleaseWatch{}, &datastore.ListOptions{SortBy: []datastore.SortOption{{Key: keyName, Order: datastore.SortOrderAscending}}})
 	if err != nil {
 		return nil, err
 	}

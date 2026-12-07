@@ -800,7 +800,7 @@ func validateDefKitGit(raw string) error {
 		return bcode.ErrDefKitInvalidSource
 	}
 	switch u.Scheme {
-	case "https", "http":
+	case schemeHTTPS, schemeHTTP:
 		// A token sits in the user part as often as in the password.
 		if u.User != nil {
 			return bcode.ErrDefKitGitCredentials
