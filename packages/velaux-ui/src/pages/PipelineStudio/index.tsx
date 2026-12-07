@@ -257,11 +257,13 @@ class PipelineStudio extends React.Component<Props, State> {
                 },
               }}
             >
+              {/* A pipeline runs on the workflow addon's controller, not KubeVela's. */}
               <WorkflowStudio
                 mode={mode}
                 subMode={subMode}
                 definitions={definitions}
                 steps={steps || pipeline.spec.steps}
+                loops
                 onChange={this.onChange}
               />
             </WorkflowContext.Provider>

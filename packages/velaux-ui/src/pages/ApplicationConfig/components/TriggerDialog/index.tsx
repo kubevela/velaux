@@ -226,7 +226,7 @@ class TriggerDialog extends React.Component<Props, State> {
     const { payloadTypes } = this.state;
     const workflowOption = workflows?.map((workflow) => {
       return {
-        label: workflow.alias ? `${workflow.alias}(${workflow.envName})` : workflow.name,
+        label: workflow.alias ? `${workflow.alias} (${workflow.envName})` : workflow.name,
         value: workflow.name,
       };
     });
@@ -240,7 +240,7 @@ class TriggerDialog extends React.Component<Props, State> {
 
     const componentsOption = components?.map((component) => {
       return {
-        label: component.alias ? `${component.alias}(${component.name})` : component.name,
+        label: component.alias ? `${component.alias} (${component.name})` : component.name,
         value: component.name,
       };
     });

@@ -49,8 +49,14 @@ describe('key permission sets', () => {
 
 describe('keyKinds', () => {
   it('offers a portal key on a hub only to whoever may set the portal trust', () => {
-    assert.deepEqual(keyKinds(false, true), ['portal', 'personal', 'service']);
+    assert.deepEqual(keyKinds(false, true), ['personal', 'service', 'portal']);
     assert.deepEqual(keyKinds(false, false), ['personal', 'service']);
+  });
+
+  it('lists an ordinary kind first, so a new key starts as one', () => {
+    assert.equal(keyKinds(false, true)[0], 'personal');
+    assert.equal(keyKinds(false, true, { personalKeysOff: true })[0], 'service');
+    assert.equal(keyKinds(false, true, { personalKeysOff: true, serviceKeysOff: true })[0], 'portal');
   });
 
   it('never offers one on a Global Portal', () => {
@@ -58,7 +64,7 @@ describe('keyKinds', () => {
   });
 
   it('leaves out a kind switched off here', () => {
-    assert.deepEqual(keyKinds(false, true, { personalKeysOff: true }), ['portal', 'service']);
+    assert.deepEqual(keyKinds(false, true, { personalKeysOff: true }), ['service', 'portal']);
     assert.deepEqual(keyKinds(true, true, { personalKeysOff: true, serviceKeysOff: true }), []);
   });
 });

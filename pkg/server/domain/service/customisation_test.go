@@ -172,3 +172,25 @@ func TestCustomisationRefusesAStaleSave(t *testing.T) {
 	_, err = svc.Update(ctx, apisv1.Customisation{PageTitle: "Scripted"})
 	require.NoError(t, err)
 }
+
+func TestCustomisationDropsStoredTermsItCannotUse(t *testing.T) {
+	cm := &corev1.ConfigMap{}
+	cm.Name, cm.Namespace = CustomisationConfigMapName, types.DefaultKubeVelaNS
+	cm.Data = map[string]string{
+		"terminology": `{"Application":{"singular":"Service","plural":"Services"},` +
+			`"Cluster":{"singular":"","plural":"Regions"},` +
+			`"Environment":{"singular":"Stage","plural":" "},` +
+			`"target":{"singular":"Namespace","plural":"Namespaces"}}`,
+	}
+	svc := &customisationServiceImpl{KubeClient: fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(cm).Build()}
+	got, err := svc.Get(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]apisv1.Term{"Application": {Singular: "Service", Plural: "Services"}}, got.Terminology)
+	assert.Empty(t, got.TerminologyError)
+	require.Len(t, got.Warnings, 3)
+	assert.Contains(t, got.Warnings[0], `"Cluster"`)
+	assert.Contains(t, got.Warnings[1], `"Environment"`)
+	assert.Contains(t, got.Warnings[2], `"target"`)
+	_, err = svc.Update(context.Background(), *got)
+	assert.NoError(t, err, "what is read can be saved back")
+}

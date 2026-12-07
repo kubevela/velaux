@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -136,8 +137,28 @@ func (s *customisationServiceImpl) Get(ctx context.Context) (*apisv1.Customisati
 			c.Terminology = nil
 			c.TerminologyError = fmt.Sprintf("the terminology in the %s ConfigMap could not be read: %v", s.name(), err)
 		}
+		// A term the card would refuse is ignored alone, and said so.
+		names := make([]string, 0, len(c.Terminology))
+		for name := range c.Terminology {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			if !validTerm(name, c.Terminology[name]) {
+				klog.Warningf("customisation term %q ignored", name)
+				c.Warnings = append(c.Warnings, fmt.Sprintf("the term %q in the %s ConfigMap's terminology is ignored: "+
+					"it must be one capitalised word with a singular and a plural", name, s.name()))
+				delete(c.Terminology, name)
+			}
+		}
 	}
 	return c, nil
+}
+
+// validTerm is whether a term may rename a word: the word is one capitalised
+// word as the UI writes it, and the term has a singular and a plural.
+func validTerm(name string, term apisv1.Term) bool {
+	return termName.MatchString(name) && strings.TrimSpace(term.Singular) != "" && strings.TrimSpace(term.Plural) != ""
 }
 
 // Update replaces the customisation, leaving the ConfigMap's other keys alone.
@@ -229,7 +250,7 @@ func validateCustomisation(c apisv1.Customisation) error {
 		}
 	}
 	for name, term := range c.Terminology {
-		if !termName.MatchString(name) || strings.TrimSpace(term.Singular) == "" || strings.TrimSpace(term.Plural) == "" {
+		if !validTerm(name, term) {
 			return bcode.ErrInvalidCustomisation
 		}
 	}

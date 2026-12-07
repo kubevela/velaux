@@ -14,6 +14,7 @@ import type { AddAt } from './graph';
 import { StudioGraph } from './graph';
 import StepForm from './step-form';
 import AddStep from './add-step';
+import { controllerCapabilities } from '../../utils/useCapabilities';
 import { setLoop } from './loop-edit';
 import { LoopEditor } from './loop-editor';
 import { conditionScope, stepScope } from './step-scope';
@@ -28,6 +29,9 @@ type Props = {
   // readOnly shows the steps without letting them be changed: they belong to
   // a shared workflow.
   readOnly?: boolean;
+  // loops is whether steps can be made to repeat; unset, it is whether the
+  // KubeVela controller runs loops, for a workflow an Application runs.
+  loops?: boolean;
   dispatch?: Dispatch<any>;
   onChange: (steps: WorkflowStep[]) => void;
 };
@@ -40,6 +44,8 @@ type State = {
   showGroup?: string;
   // loopStep is the step whose loop is open.
   loopStep?: WorkflowStep;
+  // loops is whether the controller runs loops.
+  loops: boolean;
 };
 
 // withoutDependency drops a removed step from its siblings' dependsOn, so none
@@ -51,7 +57,13 @@ const withoutDependency = <T extends WorkflowStepBase>(steps: T[], name: string)
 class WorkflowStudio extends React.Component<Props, State> {
   constructor(props: Props) {
     super(props);
-    this.state = { steps: _.cloneDeep(props.steps || []) };
+    this.state = { steps: _.cloneDeep(props.steps || []), loops: true };
+  }
+
+  componentDidMount() {
+    if (this.props.loops === undefined) {
+      controllerCapabilities().then((caps) => this.setState({ loops: caps.workflowLoops }));
+    }
   }
 
   componentDidUpdate(prevProps: Readonly<Props>) {
@@ -206,6 +218,7 @@ class WorkflowStudio extends React.Component<Props, State> {
                 onEdit={(step, group) => this.setState({ showStep: step, showGroup: group })}
                 onDelete={this.onDeleteStep}
                 onLoop={(step) => this.setState({ loopStep: step })}
+                loops={this.props.loops ?? this.state.loops}
                 onGroupMode={this.onGroupMode}
                 onMove={this.onMove}
                 onLink={this.onLink}

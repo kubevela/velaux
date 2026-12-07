@@ -130,7 +130,7 @@ class GroupMappings extends React.Component<Props, State> {
   generateProjectOptions = () => {
     return this.state.projects?.map((item) => {
       return {
-        label: `${item.name}(${item.alias || '-'})`,
+        label: `${item.name} (${item.alias || '-'})`,
         value: item.name,
       };
     });
@@ -140,7 +140,7 @@ class GroupMappings extends React.Component<Props, State> {
     const roles = this.state.projectRoles[projectName] || [];
     return roles.map((item) => {
       return {
-        label: `${item.name}(${item.alias || '-'})`,
+        label: `${item.name} (${item.alias || '-'})`,
         value: item.name,
       };
     });

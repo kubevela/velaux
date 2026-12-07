@@ -11,6 +11,7 @@ import type { AddonRegistry } from '@velaux/data';
 import { checkName } from '../../../../utils/common';
 import { handleError } from '../../../../utils/errors';
 import { locale } from '../../../../utils/locale';
+import { experimentalRegistry, registryRow } from './registries';
 
 const { Row, Col } = Grid;
 
@@ -130,12 +131,7 @@ class RegistryManageDialog extends React.Component<Props, State> {
 
   addExperimental = () => {
     const { syncRegistries } = this.props;
-    createAddonRegistry({
-      name: 'experimental',
-      helm: {
-        url: 'https://addons.kubevela.net/experimental',
-      },
-    })
+    createAddonRegistry(experimentalRegistry)
       .then((res) => {
         if (res) {
           Message.success(<Translation>add success</Translation>);
@@ -177,39 +173,7 @@ class RegistryManageDialog extends React.Component<Props, State> {
       if (item.name == 'experimental') {
         existExperimental = true;
       }
-      const reItem = {
-        name: item.name,
-        url: '',
-        path: '',
-        type: '',
-        repo: '',
-      };
-      if (item.git) {
-        reItem.url = item.git.url;
-        reItem.path = item.git.path;
-        reItem.type = 'Github';
-      }
-      if (item.gitee) {
-        reItem.url = item.git.url;
-        reItem.path = item.git.path;
-        reItem.type = 'Gitee';
-      }
-      if (item.gitlab) {
-        reItem.url = item.gitlab.url;
-        reItem.path = item.gitlab.path;
-        reItem.repo = item.gitlab.repo;
-        reItem.type = 'Gitlab';
-      }
-      if (item.oss) {
-        reItem.url = item.oss.end_point;
-        reItem.path = item.oss.bucket ? `${item.oss.bucket}/${item.oss.path}` : item.oss.path;
-        reItem.type = 'OSS';
-      }
-      if (item.helm) {
-        reItem.url = item.helm.url;
-        reItem.type = 'Helm';
-      }
-      return reItem;
+      return registryRow(item);
     });
 
     return (

@@ -25,6 +25,11 @@ describe('shared workflows an environment can run', () => {
     expect(usableShared(shared('project'), true)).to.equal(false);
     expect(usableShared(shared('global'), true)).to.equal(true);
   });
+
+  it('runs no global one where the controller cannot find one', () => {
+    expect(usableShared(shared('global'), false, false)).to.equal(false);
+    expect(usableShared(shared('project'), false, false)).to.equal(true);
+  });
 });
 
 describe('filtering shared workflows', () => {

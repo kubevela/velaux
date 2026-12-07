@@ -37,6 +37,8 @@ import StructMap from '../../extends/StructMap';
 import ExpressionEditor from '../../extends/ExpressionEditor';
 import { blockingIssue, hasExpression } from '../../extends/ExpressionEditor/completion';
 import { checkDraftExpression, checkExpression } from '../../api/application';
+import { latestByKey } from '../../utils/latest';
+import { showsExpression } from '../../utils/expressionMode';
 import type { ExpressionEnv } from '../../extends/ExpressionEditor';
 import OptionsFromSelect, { isOptionsSource } from '../../extends/OptionsFromSelect';
 import { checkImageName, replaceUrl } from '../../utils/common';
@@ -329,15 +331,19 @@ class UISchema extends Component<Props, State> {
     return check.then((res: any) => blockingIssue(res?.issues)?.message).catch(() => undefined);
   };
 
+  latestCheck = latestByKey<string | undefined>();
+
+  // checkExpressionRule reports the check of the newest value only: a field checks on every
+  // keystroke, and the answers can arrive out of order.
   checkExpressionRule = (param: UIParam, value: any, callback: (error?: string) => void) => {
-    this.checkOne(param, value).then((error) => callback(error));
+    this.latestCheck(param.jsonKey, this.checkOne(param, value), (error) => callback(error));
   };
 
-  // checkExpressions checks every param holding an expression, shown or not: a
-  // param folded under Advanced is not in the form, but its value is saved.
+  // checkExpressions checks every expressible param holding an expression, shown or
+  // not: a param folded under Advanced is not in the form, but its value is saved.
   checkExpressions = async (): Promise<Record<string, string>> => {
     const values: Record<string, any> = { ...(this.props.value || {}), ...(this.form.getValues() || {}) };
-    const params = (this.props.uiSchema || []).filter((p) => hasExpression(values[p.jsonKey]));
+    const params = (this.props.uiSchema || []).filter((p) => this.expressible(p) && hasExpression(values[p.jsonKey]));
     const errors = await Promise.all(params.map((p) => this.checkOne(p, values[p.jsonKey])));
     const out: Record<string, string> = {};
     params.forEach((p, i) => {
@@ -418,21 +424,16 @@ class UISchema extends Component<Props, State> {
 
   inExpressionMode = (param: UIParam, initValue: any): boolean => {
     const chosen = this.state.expressionKeys[param.jsonKey];
-    if (chosen !== undefined) {
-      return chosen;
-    }
-    if (this.openedAsExpression[param.jsonKey]) {
-      return true;
-    }
+    const opened = this.openedAsExpression[param.jsonKey];
     const current = this.form.getValue(param.jsonKey);
-    const v = current === undefined ? initValue : current;
-    const held = typeof v === 'string' && v.indexOf('$(') > -1 && param.style?.expression !== 'never';
-    if (held) {
+    const value = current === undefined ? initValue : current;
+    const on = showsExpression({ expressible: this.expressible(param), chosen, opened, value });
+    if (on && chosen === undefined && !opened) {
       this.openedAsExpression[param.jsonKey] = true;
       const typing = document.activeElement?.closest(`[data-param="${CSS.escape(param.jsonKey)}"]`);
       this.focusOnSwitch[param.jsonKey] = !!typing;
     }
-    return held;
+    return on;
   };
 
   setExpressionMode = (param: UIParam, on: boolean) => {

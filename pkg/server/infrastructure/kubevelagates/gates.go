@@ -37,6 +37,10 @@ import (
 // on start, in its system namespace: a key per gate, "true" or "false".
 const ConfigMapName = "kubevela-feature-gates"
 
+// VersionAnnotation is the annotation on ConfigMapName naming the KubeVela
+// version that published it.
+const VersionAnnotation = "core.oam.dev/kubevela-version"
+
 // Syncer applies the published gates to Gate.
 type Syncer struct {
 	Reader    client.Reader

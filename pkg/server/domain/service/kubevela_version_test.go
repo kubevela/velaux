@@ -40,13 +40,42 @@ func velaCore(labels map[string]string, image string) *appsv1.Deployment {
 	}
 }
 
+// featureGates is the ConfigMap the controller publishes its gates in, as
+// published by KubeVela version.
+func featureGates(version string) *corev1.ConfigMap {
+	return &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name: "kubevela-feature-gates", Namespace: "vela-system",
+		Annotations: map[string]string{"core.oam.dev/kubevela-version": version},
+	}}
+}
+
 func TestKubeVelaVersion(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = appsv1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
 	cases := map[string]struct {
-		objs []*appsv1.Deployment
-		want string
+		objs  []*appsv1.Deployment
+		gates *corev1.ConfigMap
+		want  string
 	}{
+		"the version the controller published with its feature gates": {
+			objs:  []*appsv1.Deployment{velaCore(map[string]string{"app.kubernetes.io/version": "0.1.0"}, "vela-core-test:3f2a1c")},
+			gates: featureGates("v1.12.0-alpha.3"),
+			want:  "1.12.0-alpha.3",
+		},
+		"the label, when the published version is not one": {
+			objs:  []*appsv1.Deployment{velaCore(map[string]string{"app.kubernetes.io/version": "1.11.2"}, "oamdev/vela-core:v1.11.2")},
+			gates: featureGates("UNKNOWN"),
+			want:  "1.11.2",
+		},
+		"the image tag, over a development chart's 0.1.0 label": {
+			objs: []*appsv1.Deployment{velaCore(map[string]string{"app.kubernetes.io/version": "0.1.0"}, "oamdev/vela-core:v1.11.2")},
+			want: "1.11.2",
+		},
+		"the development chart's label, when nothing else says": {
+			objs: []*appsv1.Deployment{velaCore(map[string]string{"app.kubernetes.io/version": "0.1.0"}, "vela-core-test:3f2a1c")},
+			want: "0.1.0",
+		},
 		"the chart's version label": {
 			objs: []*appsv1.Deployment{velaCore(map[string]string{"app.kubernetes.io/version": "1.12.0-alpha.2"}, "oamdev/vela-core:v1.12.0-alpha.2")},
 			want: "1.12.0-alpha.2",
@@ -89,6 +118,9 @@ func TestKubeVelaVersion(t *testing.T) {
 			b := fake.NewClientBuilder().WithScheme(scheme)
 			for _, o := range c.objs {
 				b = b.WithObjects(o)
+			}
+			if c.gates != nil {
+				b = b.WithObjects(c.gates)
 			}
 			assert.Equal(t, c.want, kubeVelaVersion(context.Background(), b.Build(), "vela-system"))
 		})

@@ -69,7 +69,7 @@ class WorkflowSlider extends Component<Props, State> {
       <Card className="slide-workflow-wrapper" contentHeight={'auto'} id={recordItem.applicationRevision}>
         <div className="slide-header">
           <span className="slide-header-name">
-            {recordItem.workflowAlias || recordItem.workflowName}({recordItem.status})
+            {recordItem.workflowAlias || recordItem.workflowName} ({recordItem.status})
           </span>
           <span className="slide-header-version">
             <Translation>Revision</Translation>: {recordItem.applicationRevision}

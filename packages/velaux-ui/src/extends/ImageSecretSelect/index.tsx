@@ -65,7 +65,7 @@ class ImageSecretSelect extends Component<Props, State> {
     return (data || []).map((item: ImageRegistry) => {
       let label = item.secretName;
       if (item.domain) {
-        label = `${item.secretName}(${item.domain})`;
+        label = `${item.secretName} (${item.domain})`;
       }
       return { label: label, value: item.secretName };
     });

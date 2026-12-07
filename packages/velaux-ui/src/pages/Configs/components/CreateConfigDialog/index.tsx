@@ -16,6 +16,8 @@ import type { Config, ConfigTemplate, ConfigTemplateDetail, NamespacedName } fro
 import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
 
+import { needsDistribution } from './distribution';
+
 type Props = {
   visible: boolean;
   template?: NamespacedName;
@@ -154,7 +156,7 @@ class CreateConfigDialog extends React.Component<Props, State> {
         .then((res) => {
           if (res) {
             Message.success(<Translation>Config created successfully</Translation>);
-            if (templateName && ['image-registry', 'helm-repository', 'tls-certificate'].includes(templateName)) {
+            if (needsDistribution(templateName!, res, this.props.project)) {
               Dialog.confirm({
                 content: i18n
                   .t(

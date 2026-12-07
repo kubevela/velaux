@@ -16,6 +16,7 @@ import { Translation } from '../../components/Translation';
 import { SettingsSummary } from '../../components/WorkflowStudio/settings';
 import i18n from '../../i18n';
 import { projectView } from '../../utils/currentProject';
+import { useCapabilities } from '../../utils/useCapabilities';
 import { locale } from '../../utils/locale';
 import type { SharedUsage, SharedWhere } from '../../utils/sharedWorkflows';
 import { filterShared, inUse } from '../../utils/sharedWorkflows';
@@ -83,6 +84,7 @@ const SharedWorkflows = (props: Props) => {
   const [usage, setUsage] = useState<SharedUsage>('all');
   // creating is the dialog's starting values, with the workflow being copied.
   const [creating, setCreating] = useState<{ initial: NewSharedWorkflow; from?: SharedWorkflow }>();
+  const caps = useCapabilities();
 
   const load = useCallback(() => {
     if (!project) {
@@ -114,7 +116,8 @@ const SharedWorkflows = (props: Props) => {
     );
   }
   const canProject = canCreate(project, 'project', props.userInfo);
-  const canGlobal = canCreate(project, 'global', props.userInfo);
+  const globalSupported = caps.globalSharedWorkflows;
+  const canGlobal = canCreate(project, 'global', props.userInfo) && globalSupported;
 
   const remove = (w: SharedWorkflow) =>
     Dialog.confirm({
@@ -314,6 +317,7 @@ const SharedWorkflows = (props: Props) => {
           initial={creating.initial}
           canProject={canProject}
           canGlobal={canGlobal}
+          globalSupported={globalSupported}
           onClose={() => setCreating(undefined)}
           onOk={(values) => open(values, creating.from)}
         />

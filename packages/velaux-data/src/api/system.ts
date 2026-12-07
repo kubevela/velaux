@@ -62,4 +62,9 @@ export interface ControllerCapabilities {
   velaCoreVersion?: string;
   reconcileInterval: boolean;
   workflowRestart: boolean;
+  // workflowLoops is whether it runs a workflow step's forEach.
+  workflowLoops: boolean;
+  // globalSharedWorkflows is whether an Application in any namespace can run
+  // a shared Workflow in the system namespace.
+  globalSharedWorkflows: boolean;
 }

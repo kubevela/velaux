@@ -18,14 +18,18 @@ package service
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	wfTypesv1alpha1 "github.com/kubevela/pkg/apis/oam/v1alpha1"
 	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
@@ -236,4 +240,35 @@ func TestSharedWorkflowsForEnvironment(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "global", scope)
 	})
+}
+
+// forbidWorkflowGets refuses Workflow reads outside the namespaces allowed, as
+// the API server does for an identity without RBAC there.
+func forbidWorkflowGets(cli client.Client, allowed ...string) client.Client {
+	return interceptor.NewClient(cli.(client.WithWatch), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if _, ok := obj.(*wfTypesv1alpha1.Workflow); ok && !slices.Contains(allowed, key.Namespace) {
+				return apierrors.NewForbidden(schema.GroupResource{Group: "core.oam.dev", Resource: "workflows"}, key.Name, nil)
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+}
+
+func TestListSharedWorkflowsWithoutReadEverywhere(t *testing.T) {
+	s, _, cli := sharedWorkflowFixture(t,
+		ref("storefront", "storefront-production", "production", "release"),
+		ref("secret", "secret-other", "other", "standard"),
+	)
+	// VelaUX's own account reads Workflows only in vela-system, as the narrow
+	// role grants; the user reads their project's namespaces.
+	s.ServerKubeClient = forbidWorkflowGets(cli, "vela-system")
+	s.KubeClient = forbidWorkflowGets(cli, "vela-system", "shop", "shop-dev")
+
+	resp, err := s.ListSharedWorkflows(context.Background(), "shop")
+	require.NoError(t, err)
+	got := byScopeName(resp.Workflows)
+	require.Len(t, got["project/release"].UsedBy, 1, "the user can read shop, so its release is known to shadow the global one")
+	assert.Empty(t, got["global/release"].UsedBy)
+	assert.Equal(t, 1, got["global/standard"].UsedElsewhere, "a namespace the user can't read counts toward the global one")
 }

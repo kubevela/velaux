@@ -24,6 +24,7 @@ import { StepEdges, stepWidth, useStepLayout } from '../PipelineGraph/layout';
 import { Translation } from '../Translation';
 import { describeItems } from '../PipelineGraph/loop';
 import { addPreview, canDependOn } from './edit';
+import { canAddLoop } from './loop-edit';
 import { loopModeLabel } from './loop-items';
 import '../PipelineGraph/index.less';
 
@@ -44,6 +45,8 @@ type StudioGraphProps = {
   // onLoop opens a top-level step's loop: to make it repeat, or to change or
   // stop its repeating.
   onLoop: (step: WorkflowStep) => void;
+  // loops is whether the controller runs loops, so steps can be made to repeat.
+  loops?: boolean;
   onGroupMode: (group: string, mode: WorkflowMode) => void;
   onMove: (name: string, group: string | undefined, delta: -1 | 1) => void;
   // onLink makes step `to` wait on step `from`; onUnlink stops it.
@@ -285,6 +288,7 @@ export const StudioGraph = (props: StudioGraphProps) => {
     onEdit,
     onDelete,
     onLoop,
+    loops = true,
     onGroupMode,
     onMove,
     onLink,
@@ -307,18 +311,19 @@ export const StudioGraph = (props: StudioGraphProps) => {
     readOnly ? null : (
       <StepTools
         onDelete={() => onDelete(step.name, group)}
-        onRepeat={!group && !step.forEach ? () => onLoop(step) : undefined}
+        onRepeat={canAddLoop(group, loops) && !step.forEach ? () => onLoop(step) : undefined}
         onMove={mode === 'StepByStep' ? (delta) => onMove(step.name, group, delta) : undefined}
         earlier={canMove(steps, index, -1)}
         later={canMove(steps, index, 1)}
       />
     );
   // addItems are what can be added: no group or loop inside a group, since
-  // only a top-level step can repeat.
+  // only a top-level step can repeat, and no loop where the controller runs
+  // none.
   const addItems: AddItem[] = [
     { key: 'step', label: 'Step', icon: <BsSquare /> },
     { key: 'group', label: 'Group', icon: <BsCollection />, disabled: !!group },
-    { key: 'loop', label: 'Loop', icon: <BsArrowRepeat />, disabled: !!group },
+    ...(loops ? [{ key: 'loop', label: 'Loop', icon: <BsArrowRepeat />, disabled: !canAddLoop(group, loops) }] : []),
   ];
   const kindOf = (key: string): AddAt['kind'] => (key === 'group' ? 'group' : key === 'loop' ? 'loop' : 'step');
   const labelOf = (name: string) => label(steps.find((x) => x.name === name) || { name });
@@ -573,6 +578,7 @@ export const StudioGraph = (props: StudioGraphProps) => {
                       onEdit={onEdit}
                       onDelete={onDelete}
                       onLoop={onLoop}
+                      loops={loops}
                       onGroupMode={onGroupMode}
                       onMove={onMove}
                       onLink={onLink}

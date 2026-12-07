@@ -28,6 +28,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"helm.sh/helm/v3/pkg/time"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/client-go/util/retry"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -621,10 +623,25 @@ func (u *userServiceImpl) EnableUser(ctx context.Context, user *model.User) erro
 	return u.Store.Put(ctx, user)
 }
 
-// UpdateUserLoginTime update user login time
+// UpdateUserLoginTime records that user signed in now, the way user.SignIn
+// says, on the stored user read again, and leaves user as stored. Only those
+// two fields are written, so a sign-in keeps what changed since user was read,
+// such as a sign-out raising the token generation. A write that races another,
+// as two sessions of one user signing in at once do, is tried again.
 func (u *userServiceImpl) UpdateUserLoginTime(ctx context.Context, user *model.User) error {
-	user.LastLoginTime = time.Now().Time
-	return u.Store.Put(ctx, user)
+	signedIn := time.Now().Time
+	return retry.OnError(retry.DefaultRetry, apierrors.IsConflict, func() error {
+		stored := &model.User{Name: user.Name}
+		if err := u.Store.Get(ctx, stored); err != nil {
+			return err
+		}
+		stored.LastLoginTime, stored.SignIn = signedIn, user.SignIn
+		if err := u.Store.Put(ctx, stored); err != nil {
+			return err
+		}
+		*user = *stored
+		return nil
+	})
 }
 
 // DetailLoginUserInfo get projects and permission policies of login user
@@ -634,7 +651,7 @@ func (u *userServiceImpl) DetailLoginUserInfo(ctx context.Context) (*apisv1.Logi
 		return nil, bcode.ErrUnauthorized
 	}
 	user, err := u.GetUser(ctx, userName)
-	if !ok {
+	if err != nil {
 		klog.Errorf("get login user model failure %s", err.Error())
 		return nil, bcode.ErrUnauthorized
 	}

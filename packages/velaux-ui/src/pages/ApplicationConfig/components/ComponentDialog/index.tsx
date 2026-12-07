@@ -314,7 +314,7 @@ class ComponentDialog extends React.Component<Props, State> {
       const { name = '', alias = '' } = editComponent;
       return (
         <div>
-          <span>{alias ? `${alias}(${name})` : name}</span>
+          <span>{alias ? `${alias} (${name})` : name}</span>
         </div>
       );
     } else {

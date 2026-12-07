@@ -1838,6 +1838,11 @@ type ControllerCapabilities struct {
 	ReconcileInterval bool `json:"reconcileInterval"`
 	// WorkflowRestart is whether it restarts an Application's workflow on request.
 	WorkflowRestart bool `json:"workflowRestart"`
+	// WorkflowLoops is whether it runs a workflow step's forEach.
+	WorkflowLoops bool `json:"workflowLoops"`
+	// GlobalSharedWorkflows is whether it finds a workflowRef in the system
+	// namespace when the Application's namespace has no Workflow of that name.
+	GlobalSharedWorkflows bool `json:"globalSharedWorkflows"`
 }
 
 // ChartVersionListResponse contains helm chart versions info

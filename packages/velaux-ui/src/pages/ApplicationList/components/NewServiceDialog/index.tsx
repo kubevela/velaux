@@ -148,12 +148,19 @@ export const NewServiceDialog = (props: Props) => {
           >
             <Switch {...init('expressions', { valueName: 'checked' })} />
           </Form.Item>
-          <Form.Item label={<Translation>Workflow mode</Translation>}>
+          <Form.Item
+            label={<Translation>Steps run</Translation>}
+            help={i18n
+              .t(
+                'In order, each step waits for the one before it; in parallel, each starts once what it depends on is done.'
+              )
+              .toString()}
+          >
             <Radio.Group
               {...init('workflowMode')}
               dataSource={[
-                { value: 'StepByStep', label: i18n.t('Step by step').toString() },
-                { value: 'DAG', label: 'DAG' },
+                { value: 'StepByStep', label: i18n.t('In order').toString() },
+                { value: 'DAG', label: i18n.t('In parallel').toString() },
               ]}
             />
           </Form.Item>

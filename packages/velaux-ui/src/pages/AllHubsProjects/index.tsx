@@ -73,7 +73,7 @@ const AllHubsProjects = () => {
           <Column
             title={<Translation>Owner</Translation>}
             dataIndex="owner"
-            cell={(v: Project['owner']) => (v ? (v.alias ? `${v.alias}(${v.name})` : v.name) : '')}
+            cell={(v: Project['owner']) => (v ? (v.alias ? `${v.alias} (${v.name})` : v.name) : '')}
           />
         </Table>
       </Loading>

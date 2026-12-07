@@ -21,11 +21,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/kubevela/velaux/pkg/server/infrastructure/kubevelagates"
 )
 
 // kubeVelaVersionTTL is how long a read of the controller's version is reused,
@@ -53,17 +57,48 @@ func cachedKubeVelaVersion(ctx context.Context, reader client.Reader, namespace 
 }
 
 // kubeVelaVersion is the version of the KubeVela controller in namespace,
-// without a leading v: its chart's app.kubernetes.io/version label, or else
-// the image tag of its kubevela container, or of any container where none is
-// named so. Empty when there is no controller there, or nothing says.
+// without a leading v. It is the first readable one of: the version the
+// controller published with its feature gates, its chart's
+// app.kubernetes.io/version label, and the image tag of its kubevela container,
+// or of any container where none is named so. Failing those it is the first of
+// them that says anything, and empty when there is no controller there or
+// nothing says.
 func kubeVelaVersion(ctx context.Context, reader client.Reader, namespace string) string {
-	d, ok := controllerDeployment(ctx, reader, namespace)
-	if !ok {
-		return ""
+	var said []string
+	gates := &corev1.ConfigMap{}
+	if err := reader.Get(ctx, client.ObjectKey{Namespace: namespace, Name: kubevelagates.ConfigMapName}, gates); err == nil {
+		said = append(said, strings.TrimPrefix(gates.Annotations[kubevelagates.VersionAnnotation], "v"))
 	}
-	if v := d.Labels["app.kubernetes.io/version"]; v != "" {
-		return strings.TrimPrefix(v, "v")
+	if d, ok := controllerDeployment(ctx, reader, namespace); ok {
+		said = append(said, strings.TrimPrefix(d.Labels["app.kubernetes.io/version"], "v"), controllerImageTag(d))
 	}
+	for _, v := range said {
+		if readableVersion(v) != nil {
+			return v
+		}
+	}
+	for _, v := range said {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// readableVersion is v as a KubeVela release, or nil when it is not one: not
+// semver, as a branch build's tag or a dev build's UNKNOWN, or before 1.0, as
+// the 0.1.0 the vela-core chart carries in its source tree.
+func readableVersion(v string) *semver.Version {
+	parsed, err := semver.NewVersion(v)
+	if err != nil || parsed.Major() < 1 {
+		return nil
+	}
+	return parsed
+}
+
+// controllerImageTag is the image tag of d's kubevela container, or of any
+// container where none is named so.
+func controllerImageTag(d *appsv1.Deployment) string {
 	containers := d.Spec.Template.Spec.Containers
 	for _, c := range containers {
 		if c.Name == types.DefaultKubeVelaReleaseName {

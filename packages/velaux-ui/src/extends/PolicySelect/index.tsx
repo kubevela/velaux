@@ -42,7 +42,7 @@ class PolicySelect extends React.Component<Props, State> {
           if (res && res.policies) {
             const policyListData = (res.policies || []).map((item: ApplicationPolicyBase) => {
               return {
-                label: `${item.name}(${item.type})`,
+                label: `${item.name} (${item.type})`,
                 value: item.name,
               };
             });

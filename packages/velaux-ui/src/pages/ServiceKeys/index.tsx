@@ -219,8 +219,8 @@ class ServiceKeys extends Component<Props, State> {
   // kinds is the kinds of key that may be made here.
   kinds = () => keyKinds(!!this.state.portal, this.mayTrust(), this.state.keysOff);
 
-  // scope is the kind of key the dialog makes: the first it may make, a
-  // portal access key on a hub where allowed, else a personal one.
+  // scope is the kind of key the dialog makes, by default the first it may
+  // make: a personal key, else a service one.
   scope = (): string => this.field.getValue('scope') || this.kinds()[0];
 
   startCreating = () => {

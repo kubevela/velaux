@@ -40,7 +40,7 @@ class ComponentSelect extends React.Component<Props, State> {
           if (res && res.components) {
             const componentOptions = (res.components || []).map((item: ApplicationComponentBase) => {
               return {
-                label: `${item.name}(${item.alias || '-'})`,
+                label: `${item.name} (${item.alias || '-'})`,
                 value: item.name,
               };
             });

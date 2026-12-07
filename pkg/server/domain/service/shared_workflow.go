@@ -129,6 +129,14 @@ func (s *sharedWorkflowServiceImpl) CreateSharedWorkflow(ctx context.Context, pr
 	if err != nil {
 		return nil, err
 	}
+	if scope == sharedScopeGlobal {
+		if err := needsWorkflows(ctx, s.ServerKubeClient, func(c apisv1.ControllerCapabilities) bool { return c.GlobalSharedWorkflows }); err != nil {
+			return nil, err
+		}
+	}
+	if err := needsLoops(ctx, s.ServerKubeClient, req.Steps); err != nil {
+		return nil, err
+	}
 	wf := &wfTypesv1alpha1.Workflow{ObjectMeta: metav1.ObjectMeta{Name: req.Name, Namespace: namespace}}
 	if err := setSharedWorkflow(wf, req); err != nil {
 		return nil, err
@@ -148,6 +156,9 @@ func (s *sharedWorkflowServiceImpl) CreateSharedWorkflow(ctx context.Context, pr
 func (s *sharedWorkflowServiceImpl) UpdateSharedWorkflow(ctx context.Context, projectName, scope, name string, req apisv1.SharedWorkflowRequest) (*apisv1.SharedWorkflow, error) {
 	namespace, cli, err := s.target(ctx, projectName, scope)
 	if err != nil {
+		return nil, err
+	}
+	if err := needsLoops(ctx, s.ServerKubeClient, req.Steps); err != nil {
 		return nil, err
 	}
 	wf := &wfTypesv1alpha1.Workflow{}
@@ -258,8 +269,10 @@ func (s *sharedWorkflowServiceImpl) workflowRefs(ctx context.Context) ([]workflo
 		key := types.NamespacedName{Namespace: env.Namespace, Name: workflow.Ref}
 		local, ok := locals[key]
 		if !ok && env.Namespace != velatypes.DefaultKubeVelaNS {
-			err := s.ServerKubeClient.Get(ctx, key, &wfTypesv1alpha1.Workflow{})
-			if err != nil && !apierrors.IsNotFound(err) {
+			// Read as the user: VelaUX's own role reads Workflows only in the
+			// system namespace. One the user can't read counts as global.
+			err := s.KubeClient.Get(ctx, key, &wfTypesv1alpha1.Workflow{})
+			if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsForbidden(err) {
 				return nil, err
 			}
 			local = err == nil

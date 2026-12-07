@@ -182,6 +182,9 @@ func (w *workflowServiceImpl) CreateOrUpdateWorkflow(ctx context.Context, app *m
 	if err != nil && errors.Is(err, datastore.ErrRecordNotExist) {
 		return nil, err
 	}
+	if err := needsLoops(ctx, w.ServerKubeClient, req.Steps); err != nil {
+		return nil, err
+	}
 	modelSteps, err := assembler.CreateWorkflowStepModel(req.Steps)
 	if err != nil {
 		return nil, err
@@ -229,6 +232,9 @@ func (w *workflowServiceImpl) CreateOrUpdateWorkflow(ctx context.Context, app *m
 }
 
 func (w *workflowServiceImpl) UpdateWorkflow(ctx context.Context, workflow *model.Workflow, req apisv1.UpdateWorkflowRequest) (*apisv1.DetailWorkflowResponse, error) {
+	if err := needsLoops(ctx, w.ServerKubeClient, req.Steps); err != nil {
+		return nil, err
+	}
 	modeSteps, err := assembler.CreateWorkflowStepModel(req.Steps)
 	if err != nil {
 		return nil, err
@@ -317,7 +323,10 @@ func (w *workflowServiceImpl) sharedWorkflow(ctx context.Context, envName, ref s
 // environment named envName could not run, saying why, so that what is saved is
 // what deploys.
 func (w *workflowServiceImpl) reachableRef(ctx context.Context, envName, ref string) error {
-	_, _, err := w.sharedWorkflow(ctx, envName, ref)
+	_, scope, err := w.sharedWorkflow(ctx, envName, ref)
+	if err == nil && scope == sharedScopeGlobal {
+		return needsWorkflows(ctx, w.ServerKubeClient, func(c apisv1.ControllerCapabilities) bool { return c.GlobalSharedWorkflows })
+	}
 	if !errors.Is(err, bcode.ErrSharedWorkflowNotFound) {
 		return err
 	}

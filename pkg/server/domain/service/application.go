@@ -1169,10 +1169,11 @@ func (c *applicationServiceImpl) renderOAMApplication(ctx context.Context, appMo
 
 	originalApp := &v1beta1.Application{}
 	if err := c.KubeClient.Get(ctx, types.NamespacedName{
-		Name:      appModel.Name,
+		Name:      deployAppName,
 		Namespace: env.Namespace,
 	}, originalApp); err == nil {
 		application.ResourceVersion = originalApp.ResourceVersion
+		keepLiveReconciliation(application, originalApp)
 	}
 
 	var component = model.ApplicationComponent{
@@ -2236,6 +2237,7 @@ func (c *applicationServiceImpl) RollbackWithRevision(ctx context.Context, appli
 		oam.SetPublishVersion(rollBackApp, publishVersion)
 		if appCR != nil {
 			rollBackApp.ResourceVersion = appCR.ResourceVersion
+			keepLiveReconciliation(rollBackApp, appCR)
 		} else {
 			rollBackApp.ResourceVersion = ""
 		}

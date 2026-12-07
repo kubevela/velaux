@@ -58,6 +58,11 @@ func (d *DBError) Error() string {
 	return d.err.Error()
 }
 
+// Unwrap is the store's own error, such as the API server's conflict.
+func (d *DBError) Unwrap() error {
+	return d.err
+}
+
 // NewDBError new datastore error
 func NewDBError(err error) error {
 	return &DBError{err: err}

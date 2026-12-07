@@ -301,7 +301,7 @@ export function showAlias(item: { name: string; alias?: string }): string;
 export function showAlias(item: { name: string; alias?: string } | string, alias?: string) {
   if (typeof item === 'string') {
     if (alias) {
-      return `${item}(${alias})`;
+      return `${item} (${alias})`;
     }
     return item;
   }
@@ -309,7 +309,7 @@ export function showAlias(item: { name: string; alias?: string } | string, alias
     return '';
   }
   if (item.alias) {
-    return `${item.name}(${item.alias})`;
+    return `${item.name} (${item.alias})`;
   }
   return item.name;
 }

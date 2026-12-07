@@ -33,6 +33,7 @@ import (
 	"github.com/google/cel-go/cel"
 	"github.com/kubevela/pkg/cel/template"
 	wfexpressions "github.com/kubevela/workflow/pkg/expressions"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -40,6 +41,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/definition/celexpr"
 	"github.com/oam-dev/kubevela/pkg/definition/propexpr"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/schema"
 	"github.com/oam-dev/kubevela/pkg/sources"
@@ -75,6 +77,7 @@ type ExpressionService interface {
 }
 
 type expressionServiceImpl struct {
+	// enabled forces expressions on, whatever the controller's gate.
 	enabled    bool
 	KubeClient client.Client `inject:"kubeClient"`
 	// ServerKubeClient reads definitions' schemas as VelaUX.
@@ -84,10 +87,16 @@ type expressionServiceImpl struct {
 	DefinitionService DefinitionService   `inject:""`
 }
 
-// NewExpressionService offers expression editing when enabled, which should
-// match the controller's EnableCelExpressions feature gate.
-func NewExpressionService(enabled bool) ExpressionService {
-	return &expressionServiceImpl{enabled: enabled}
+// NewExpressionService offers expression editing while the controller's
+// EnableCelExpressions feature gate is on, or always when forced.
+func NewExpressionService(forced bool) ExpressionService {
+	return &expressionServiceImpl{enabled: forced}
+}
+
+// on is whether expressions are offered: the controller's gate, as VelaUX
+// keeps it in step from the gates the controller publishes, or the flag.
+func (e *expressionServiceImpl) on() bool {
+	return e.enabled || utilfeature.DefaultFeatureGate.Enabled(features.EnableCelExpressions)
 }
 
 // surfaceSource is a value in one of the application's sources: a chained
@@ -124,8 +133,8 @@ func (e *expressionServiceImpl) Env(ctx context.Context, app *model.Application,
 	if !ok {
 		return nil, bcode.ErrExpressionSurface
 	}
-	resp := &apisv1.ExpressionEnvResponse{Enabled: e.enabled, OptedIn: optedIn(app), Surface: surface}
-	if !e.enabled {
+	resp := &apisv1.ExpressionEnvResponse{Enabled: e.on(), OptedIn: optedIn(app), Surface: surface}
+	if !e.on() {
 		return resp, nil
 	}
 	contextRoot := &apisv1.ExpressionVariable{Name: propexpr.ContextIdent, Type: kindObject, Description: "The application, component and cluster this value is rendered for"}
@@ -480,7 +489,7 @@ func targetIssue(got, want string, end int) *apisv1.ExpressionIssue {
 // SetOptIn marks the application as reading expressions, or not. It takes
 // effect at the next deploy, which carries the annotation to the Application.
 func (e *expressionServiceImpl) SetOptIn(ctx context.Context, app *model.Application, on bool) error {
-	if !e.enabled {
+	if !e.on() {
 		return bcode.ErrExpressionsDisabled
 	}
 	if on {
@@ -506,7 +515,7 @@ func (e *expressionServiceImpl) CheckProperties(ctx context.Context, app *model.
 // error's path under prefix.
 func (e *expressionServiceImpl) checkProperties(ctx context.Context, app *model.Application, surface, defType, typeName, properties, source, component string,
 	step apisv1.ExpressionStep, prefix string) error {
-	if !e.enabled || !optedIn(app) || !strings.Contains(properties, "$(") {
+	if !e.on() || !optedIn(app) || !strings.Contains(properties, "$(") {
 		return nil
 	}
 	if _, ok := contextFor(surface); !ok {
@@ -611,7 +620,7 @@ func firstIssue(path string, resp *apisv1.ExpressionCheckResponse) error {
 // is a whole $( ) expression and loop items that are one, each judged where
 // it sits among the steps.
 func (e *expressionServiceImpl) CheckWorkflow(ctx context.Context, app *model.Application, steps []apisv1.WorkflowStep, mode, subMode string) error {
-	if !e.enabled || !optedIn(app) {
+	if !e.on() || !optedIn(app) {
 		return nil
 	}
 	declared := declaredSteps(steps)

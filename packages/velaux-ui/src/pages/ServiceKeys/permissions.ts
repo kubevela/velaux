@@ -45,12 +45,14 @@ export const heldToText = (sets: PermissionSet[], names: string[], rules: Permis
   return named && own ? `${named}, and ${own}` : named || own;
 };
 
-// keyKinds is the kinds of key that may be made: a portal key acts for whoever
-// the portal proves, so only on a hub, and only for whoever may set the
-// portal trust; a personal or service key only where its kind is not off.
+// keyKinds is the kinds of key that may be made, the ordinary ones first: a
+// personal or service key where its kind is not off, then a portal key. A
+// portal key acts for whoever the portal proves, so only on a hub, and only
+// for whoever may set the portal trust. It is offered on any such hub, as one
+// is minted before a Global Portal adds the hub.
 export const keyKinds = (portal: boolean, mayTrust: boolean, off: KeysOff = {}) =>
   [
-    !portal && mayTrust ? 'portal' : '',
     off.personalKeysOff ? '' : 'personal',
     off.serviceKeysOff ? '' : 'service',
+    !portal && mayTrust ? 'portal' : '',
   ].filter((k) => k);

@@ -90,7 +90,7 @@ class DistributeConfigDialog extends React.Component<Props, State> {
     const options = targetOptions?.map((target) => {
       const key = target.cluster?.clusterName + '/' + target.cluster?.namespace;
       return {
-        label: `${target.alias || target.name}(${key})`,
+        label: `${target.alias || target.name} (${key})`,
         value: key,
       };
     });

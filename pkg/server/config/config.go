@@ -117,9 +117,9 @@ type Config struct {
 	// ExitOnLostLeader will exit the process if this server lost the leader election, set this to true for debugging
 	ExitOnLostLeader bool
 
-	// EnableCelExpressions offers $( ) expression editing in forms. It must
-	// match the controller's EnableCelExpressions feature gate, which this
-	// server cannot see.
+	// EnableCelExpressions offers $( ) expression editing in forms even when
+	// the controller publishes its EnableCelExpressions gate as off, or
+	// publishes no gates.
 	EnableCelExpressions bool
 
 	// Mode is what this VelaUX serves: ModeHub or ModePortal.
@@ -379,7 +379,7 @@ func (s *Config) AddFlags(fs *pflag.FlagSet, c *Config) {
 	fs.StringVar(&s.Join.PortalCASecret, "portal-ca-secret", c.Join.PortalCASecret, "A Secret in vela-system whose ca.crt the portal's certificate is checked against, read at each attempt, such as the portal's serving Secret on this cluster.")
 	fs.StringVar(&s.Join.PortalCAFile, "portal-ca-bundle-file", c.Join.PortalCAFile, "A file holding the CA bundle the portal's certificate is checked against, reread at each attempt, such as the ca.crt of the portal's serving Secret.")
 	fs.StringSliceVar(&s.Join.AllowedFrom, "hub-key-allowed-from", c.Join.AllowedFrom, "The networks (CIDRs) the key made for the portal may be used from.")
-	fs.BoolVar(&s.EnableCelExpressions, "enable-cel-expressions", c.EnableCelExpressions, "offer $( ) expression editing in forms; set it to match the controller's EnableCelExpressions feature gate")
+	fs.BoolVar(&s.EnableCelExpressions, "enable-cel-expressions", c.EnableCelExpressions, "offer $( ) expression editing in forms whatever the controller's EnableCelExpressions feature gate; without it, the gate the controller publishes decides")
 	profiling.AddFlags(fs)
 }
 

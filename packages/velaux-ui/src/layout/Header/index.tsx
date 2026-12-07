@@ -298,7 +298,7 @@ class Header extends Component<Props, State> {
                 </div>
               }
             >
-              <div className="user-flyout">
+              <div className="user-flyout" style={{ '--sb-accent': theme['--sb-accent'] } as React.CSSProperties}>
                 <div className="user-flyout-head">
                   <span className="sidebar-avatar">{(userName || '?').slice(0, 1).toUpperCase()}</span>
                   <div>
@@ -331,17 +331,23 @@ class Header extends Component<Props, State> {
               </div>
             </Dropdown>
           </If>
+          {(customisation.logoURL || customisation.iconURL) && (
+            <a
+              className="powered-by"
+              title="Powered by KubeVela"
+              href="https://kubevela.io"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {!collapsed && <Translation>Powered by</Translation>}
+              <img src={logoMark} alt="" />
+              {!collapsed && 'KubeVela'}
+            </a>
+          )}
         </div>
         <If condition={show}>
           <CloudShell />
         </If>
-        {(customisation.logoURL || customisation.iconURL) && (
-          <a className="powered-by" href="https://kubevela.io" target="_blank" rel="noopener noreferrer">
-            <Translation>Powered by</Translation>
-            <img src={logoMark} alt="" />
-            KubeVela
-          </a>
-        )}
       </div>
     );
   }

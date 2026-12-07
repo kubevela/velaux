@@ -173,7 +173,7 @@ class EnvBindPlanDialog extends Component<Props, State> {
     };
     const envOption = envs?.map((env) => {
       return {
-        label: env.alias ? `${env.alias}(${env.name})` : env.name,
+        label: env.alias ? `${env.alias} (${env.name})` : env.name,
         value: env.name,
       };
     });

@@ -196,6 +196,50 @@ var _ = Describe("Test application service function", Ordered, func() {
 		Expect(appService.DeleteApplication(ctx, appModel)).Should(BeNil())
 	})
 
+	It("Test the reconciliation chosen at creation applies once, then the live Application's is kept", func() {
+		ctx := context.TODO()
+		_, err := appService.CreateApplication(ctx, v1.CreateApplicationRequest{
+			Name: "paused-app", Project: testProject,
+			Labels:      map[string]string{"controller.core.oam.dev/pause": "true"},
+			Annotations: map[string]string{"app.oam.dev/reconcile-interval": "10m"},
+			EnvBinding:  []*v1.EnvBinding{{Name: "app-dev"}},
+			Component:   &v1.CreateComponentRequest{Name: "web", ComponentType: "webservice", Properties: `{"image":"nginx"}`},
+		})
+		Expect(err).Should(BeNil())
+		appModel, err := appService.GetApplication(ctx, "paused-app")
+		Expect(err).Should(BeNil())
+
+		By("the first deploy starts it as created")
+		first, err := appService.renderOAMApplication(ctx, appModel, "", "app-dev", "")
+		Expect(err).Should(BeNil())
+		Expect(first.Labels).Should(HaveKeyWithValue("controller.core.oam.dev/pause", "true"))
+		Expect(first.Annotations).Should(HaveKeyWithValue("app.oam.dev/reconcile-interval", "10m"))
+		var ns corev1.Namespace
+		if err := k8sClient.Get(ctx, ktypes.NamespacedName{Name: first.Namespace}, &ns); err != nil {
+			ns.Name = first.Namespace
+			Expect(k8sClient.Create(ctx, &ns)).Should(Succeed())
+		}
+		Expect(k8sClient.Create(ctx, first.DeepCopy())).Should(Succeed())
+
+		By("a later deploy keeps what the Reconciliation card set since")
+		Expect(appService.SetApplicationPaused(ctx, appModel, "app-dev", false)).Should(Succeed())
+		Expect(appService.SetReconcileInterval(ctx, appModel, "app-dev", "30s")).Should(Succeed())
+		next, err := appService.renderOAMApplication(ctx, appModel, "", "app-dev", "")
+		Expect(err).Should(BeNil())
+		Expect(next.Labels).ShouldNot(HaveKey("controller.core.oam.dev/pause"), "resumed stays resumed")
+		Expect(next.Annotations).Should(HaveKeyWithValue("app.oam.dev/reconcile-interval", "30s"))
+
+		Expect(appService.SetApplicationPaused(ctx, appModel, "app-dev", true)).Should(Succeed())
+		Expect(appService.SetReconcileInterval(ctx, appModel, "app-dev", "")).Should(Succeed())
+		next, err = appService.renderOAMApplication(ctx, appModel, "", "app-dev", "")
+		Expect(err).Should(BeNil())
+		Expect(next.Labels).Should(HaveKeyWithValue("controller.core.oam.dev/pause", "true"), "paused stays paused")
+		Expect(next.Annotations).ShouldNot(HaveKey("app.oam.dev/reconcile-interval"), "the default interval stays the default")
+
+		Expect(k8sClient.Delete(ctx, first)).Should(Succeed())
+		Expect(appService.DeleteApplication(ctx, appModel)).Should(BeNil())
+	})
+
 	It("Test application sources", func() {
 		ctx := context.TODO()
 		appModel, err := appService.GetApplication(ctx, testApp)

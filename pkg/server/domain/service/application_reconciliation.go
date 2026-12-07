@@ -153,6 +153,26 @@ func restartSchedule(schedule string) (string, error) {
 	return "", bcode.ErrInvalidRestartSchedule
 }
 
+// keepLiveReconciliation sets the pause label and resync interval annotation of
+// a rendered Application to the deployed one's. The application's own metadata
+// starts an Application as it was created; after that the Reconciliation card,
+// which patches the deployed Application, owns them.
+func keepLiveReconciliation(rendered, live *v1beta1.Application) {
+	keep := func(rendered, live map[string]string, key string) map[string]string {
+		if v, ok := live[key]; ok {
+			if rendered == nil {
+				rendered = map[string]string{}
+			}
+			rendered[key] = v
+		} else {
+			delete(rendered, key)
+		}
+		return rendered
+	}
+	rendered.Labels = keep(rendered.Labels, live.Labels, reconciler.LabelPause)
+	rendered.Annotations = keep(rendered.Annotations, live.Annotations, oam.AnnotationReconcileInterval)
+}
+
 // setApplicationPaused sets or removes the controller's pause label on an
 // Application.
 func setApplicationPaused(ctx context.Context, cli client.Client, key types.NamespacedName, paused bool) error {
