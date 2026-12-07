@@ -49,7 +49,8 @@ func docService(t *testing.T, objs ...*v1beta1.TraitDefinition) *definitionServi
 	for _, o := range objs {
 		builder = builder.WithObjects(o)
 	}
-	return &definitionServiceImpl{KubeClient: builder.Build()}
+	cli := builder.Build()
+	return &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 }
 
 func docTrait(annotations map[string]string) *v1beta1.TraitDefinition {
@@ -114,7 +115,7 @@ parameter: {
 output: {tier: "prod", replicas: 2}
 `}}},
 	}).Build()
-	svc := &definitionServiceImpl{KubeClient: cli}
+	svc := &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 
 	doc, err := svc.DefinitionDoc(ctx, "profile", "source", "")
 	require.NoError(t, err)
@@ -156,7 +157,7 @@ parameter: {
 }
 `}}},
 	}).Build()
-	svc := &definitionServiceImpl{KubeClient: cli}
+	svc := &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 	doc, err := svc.DefinitionDoc(ctx, "web", "component", "")
 	require.NoError(t, err)
 	assert.Contains(t, doc.Markdown, "The image to run")
@@ -193,7 +194,7 @@ parameter: {}
 output: name: "local"
 `}}},
 	}).Build()
-	svc := &definitionServiceImpl{KubeClient: cli}
+	svc := &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 
 	doc, err := svc.DefinitionDoc(ctx, "facts", "source", "")
 	require.NoError(t, err)

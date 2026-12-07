@@ -92,7 +92,7 @@ output: {apiVersion: "v1", kind: "ConfigMap", data: size: parameter.size}
 		sourceDefinition("settings", "prod", "port: int"),
 	}
 	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(objs...).Build()
-	return &expressionServiceImpl{enabled: true, KubeClient: cli, EnvBindingService: oneEnv{namespace: "prod", name: "shop"}}
+	return &expressionServiceImpl{enabled: true, KubeClient: cli, ServerKubeClient: cli, EnvBindingService: oneEnv{namespace: "prod", name: "shop"}}
 }
 
 const velaNS = "vela-system"

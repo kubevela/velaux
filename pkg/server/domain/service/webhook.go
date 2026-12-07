@@ -35,6 +35,7 @@ import (
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
 	assembler "github.com/kubevela/velaux/pkg/server/interfaces/api/assembler/v1"
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	"github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
@@ -131,6 +132,12 @@ func (c *webhookServiceImpl) newDockerHubHandler(req *restful.Request) (webhookH
 	}, nil
 }
 
+// asTrigger makes trigger the caller on ctx: a trigger carries no user, so it acts in its
+// application's project, as a project member would.
+func asTrigger(ctx context.Context, trigger *model.ApplicationTrigger, app *model.Application) context.Context {
+	return utils.WithProject(utils.WithUsername(ctx, utils.UXTriggerUserPrefix+trigger.Name), app.Project)
+}
+
 func (c *webhookServiceImpl) HandleApplicationWebhook(ctx context.Context, token string, req *restful.Request) (interface{}, error) {
 	webhookTrigger := &model.ApplicationTrigger{
 		Token: token,
@@ -150,6 +157,8 @@ func (c *webhookServiceImpl) HandleApplicationWebhook(ctx context.Context, token
 		}
 		return nil, err
 	}
+
+	ctx = asTrigger(ctx, webhookTrigger, app)
 
 	var handler webhookHandler
 	var err error

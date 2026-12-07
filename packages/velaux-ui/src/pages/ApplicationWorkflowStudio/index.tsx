@@ -27,6 +27,8 @@ import type {
   WorkflowStep,
 } from '@velaux/data';
 import { showAlias } from '../../utils/common';
+import type { RedirectStatusIn } from '../../utils/redirects';
+import { redirectsFor } from '../../utils/redirects';
 
 import './index.less';
 import classNames from 'classnames';
@@ -44,6 +46,9 @@ type Props = {
   match: { params: { appName: string; envName: string; workflowName: string } };
   applicationDetail?: ApplicationDetail;
   envbinding: EnvBinding[];
+  // applicationAllStatus is the application's status in each env, for the
+  // step types KubeVela redirected in this workflow's env.
+  applicationAllStatus?: RedirectStatusIn[];
 };
 
 type State = {
@@ -393,6 +398,14 @@ class ApplicationWorkflowStudio extends React.Component<Props, State> {
               definitions={definitions}
               steps={steps}
               readOnly={!!ref}
+              stepRedirects={(type: string) =>
+                redirectsFor(
+                  (this.props.applicationAllStatus || []).filter((s) => s.envName === this.props.match.params.envName),
+                  'WorkflowStepDefinition',
+                  type
+                )
+              }
+              project={applicationDetail?.project?.name || ''}
               onChange={this.onChange}
             />
           </WorkflowContext.Provider>

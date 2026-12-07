@@ -264,7 +264,7 @@ func (c *cloudShellServiceImpl) prepareKubeConfig(ctx context.Context) error {
 	}
 	groups = append(groups, utils.TemplateReaderGroup)
 
-	if slices.Contains(user.UserRoles, model.RoleAdmin) {
+	if slices.Contains(user.UserRoles, model.RoleAdmin) && PortalCeilingFrom(ctx) == "" {
 		groups = append(groups, utils.KubeVelaAdminGroupPrefix+"admin")
 	}
 

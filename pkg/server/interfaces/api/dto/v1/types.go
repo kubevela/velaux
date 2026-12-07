@@ -64,6 +64,8 @@ var (
 	CtxKeyProject = "project"
 	// CtxKeyToken request context key of request token
 	CtxKeyToken = "token"
+	// CtxKeyServiceKey request context key of the service key a request came with
+	CtxKeyServiceKey = "service-key"
 	// CtxKeyPipeline request context key of pipeline
 	CtxKeyPipeline = "pipeline"
 	// CtxKeyPipelineContext request context key of pipeline context
@@ -141,6 +143,9 @@ type EnableAddonRequest struct {
 	Version string `json:"version,omitempty"`
 	// RegistryName specify the registry name
 	RegistryName string `json:"registryName,omitempty"`
+	// Acknowledge names the breaking upgrade boundaries the user accepts
+	// crossing.
+	Acknowledge []string `json:"acknowledge,omitempty"`
 }
 
 // ListAddonResponse defines the format for addon list response
@@ -166,6 +171,8 @@ type ListEnabledAddonResponse struct {
 type AddonBaseStatus struct {
 	Name  string     `json:"name"`
 	Phase AddonPhase `json:"phase"`
+	// Version is the version installed.
+	Version string `json:"version,omitempty"`
 	// ManagedBy is the Application whose addon component installed the addon;
 	// the addon is enabled, upgraded and disabled there, not here.
 	ManagedBy *AddonManager `json:"managedBy,omitempty"`
@@ -189,10 +196,91 @@ type DetailAddonResponse struct {
 	Definitions       []*AddonDefinition `json:"definitions"`
 	RegistryName      string             `json:"registryName,omitempty"`
 	AvailableVersions []string           `json:"availableVersions"`
+	// Conditions are what the addon's metadata.cue installs under which
+	// scenario, as written; nil for an addon without one.
+	Conditions *addon.Conditions `json:"conditions,omitempty"`
+}
+
+// AddonPlanStatus is what an enable does with one row of its plan.
+type AddonPlanStatus string
+
+const (
+	// AddonPlanInstall is installed by the enable.
+	AddonPlanInstall AddonPlanStatus = "install"
+	// AddonPlanInstalled is an addon dependency already enabled.
+	AddonPlanInstalled AddonPlanStatus = "installed"
+	// AddonPlanSkip doesn't apply to the values given.
+	AddonPlanSkip AddonPlanStatus = "skip"
+	// AddonPlanMet is a requirement the cluster meets.
+	AddonPlanMet AddonPlanStatus = "met"
+	// AddonPlanIncompatible is a requirement the cluster does not meet, which
+	// refuses the enable.
+	AddonPlanIncompatible AddonPlanStatus = "incompatible"
+)
+
+// AddonPlanRow is one requirement, addon, crate, crate line or definition of
+// a plan, with what the enable does with it and why.
+type AddonPlanRow struct {
+	Name   string          `json:"name"`
+	Detail string          `json:"detail,omitempty"`
+	Status AddonPlanStatus `json:"status"`
+	Reason string          `json:"reason,omitempty"`
+	// Lines are a crate's API lines.
+	Lines []AddonPlanRow `json:"lines,omitempty"`
+	// Parameters are the values the addon passes a crate, computed from the
+	// values planned with.
+	Parameters map[string]interface{} `json:"parameters,omitempty"`
+}
+
+// AddonPlanResponse is what enabling an addon with some values would install,
+// against this cluster.
+type AddonPlanResponse struct {
+	// Ready is whether every requirement is met.
+	Ready        bool           `json:"ready"`
+	Requirements []AddonPlanRow `json:"requirements,omitempty"`
+	Addons       []AddonPlanRow `json:"addons,omitempty"`
+	Crates       []AddonPlanRow `json:"crates,omitempty"`
+	Definitions  []AddonPlanRow `json:"definitions,omitempty"`
+	// Error is why the values given cannot be planned, such as a parameter
+	// that does not match the addon's schema.
+	Error string `json:"error,omitempty"`
+	// Upgrade is set when upgrading the enabled addon to this plan crosses
+	// breaking boundaries not yet acknowledged.
+	Upgrade *AddonUpgradeCheck `json:"upgrade,omitempty"`
+}
+
+// AddonUpgradeCheck is what an upgrade asks the user to accept.
+type AddonUpgradeCheck struct {
+	// From and To are the versions the addon's upgrade rules compare.
+	From       string                 `json:"from"`
+	To         string                 `json:"to"`
+	Boundaries []AddonUpgradeBoundary `json:"boundaries"`
+	// Definitions are the definitions the upgrade leaves out that
+	// Applications use.
+	Definitions []AddonUpgradeDefinition `json:"definitions,omitempty"`
+}
+
+// AddonUpgradeBoundary is one breaking boundary an upgrade crosses.
+type AddonUpgradeBoundary struct {
+	Name    string `json:"name"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Message string `json:"message"`
+}
+
+// AddonUpgradeDefinition is a definition an upgrade leaves out, with the
+// Applications using it as namespace/name.
+type AddonUpgradeDefinition struct {
+	// Name is the type Applications write.
+	Name   string   `json:"name"`
+	Kind   string   `json:"kind"`
+	UsedBy []string `json:"usedBy,omitempty"`
 }
 
 // AddonDefinition is definition an addon can provide
 type AddonDefinition struct {
+	// Name is the type Applications write: crate/line/name for a crate-backed
+	// definition, the object name for any other.
 	Name string `json:"name,omitempty"`
 	// can be component/trait...definition
 	DefType     string `json:"type,omitempty"`
@@ -210,6 +298,12 @@ type AddonStatusResponse struct {
 	// the status of multiple clusters
 	Clusters    map[string]map[string]interface{} `json:"clusters,omitempty"`
 	AllClusters []NameAlias                       `json:"allClusters,omitempty"`
+
+	// RenderDrift is how the hub has changed since the addon last rendered
+	// and what rendering it again would change; nil when nothing has.
+	RenderDrift *addon.RenderDrift `json:"renderDrift,omitempty"`
+	// RenderDriftError says why the drift could not be checked.
+	RenderDriftError string `json:"renderDriftError,omitempty"`
 }
 
 // EnablingProgress defines the progress of enabling an addon
@@ -230,13 +324,29 @@ type CreateConfigRequest struct {
 	Description string         `json:"description"`
 	Template    NamespacedName `json:"template"`
 	Properties  string         `json:"properties,omitempty"`
+	// PropertiesFrom reads the properties from a Secret in the config's namespace
+	// instead; it is used in place of Properties, never with it.
+	PropertiesFrom *PropertiesFrom `json:"propertiesFrom,omitempty"`
+}
+
+// PropertiesFrom names the Secret key holding a config's properties, as a JSON object.
+type PropertiesFrom struct {
+	SecretRef SecretKeyRef `json:"secretRef"`
+}
+
+// SecretKeyRef is a key of a Secret in the config's namespace; the key defaults
+// to properties.
+type SecretKeyRef struct {
+	Name string `json:"name"`
+	Key  string `json:"key,omitempty"`
 }
 
 // UpdateConfigRequest is the request body to update a config
 type UpdateConfigRequest struct {
-	Alias       string `json:"alias"`
-	Description string `json:"description"`
-	Properties  string `json:"properties,omitempty"`
+	Alias          string          `json:"alias"`
+	Description    string          `json:"description"`
+	Properties     string          `json:"properties,omitempty"`
+	PropertiesFrom *PropertiesFrom `json:"propertiesFrom,omitempty"`
 }
 
 // ConfigTemplate define the format for listing configuration types
@@ -265,18 +375,20 @@ type ConfigTemplateDetail struct {
 
 // Config define the metadata of a config
 type Config struct {
-	Template    config.NamespacedName         `json:"template"`
-	Name        string                        `json:"name"`
-	Namespace   string                        `json:"namespace"`
-	Sensitive   bool                          `json:"sensitive"`
-	Project     string                        `json:"project"`
-	Alias       string                        `json:"alias"`
-	Description string                        `json:"description"`
-	CreatedTime *time.Time                    `json:"createdTime"`
-	Properties  map[string]interface{}        `json:"properties,omitempty"`
-	Shared      bool                          `json:"shared"`
-	Secret      *corev1.Secret                `json:"-"`
-	Targets     []*config.ClusterTargetStatus `json:"targets"`
+	Template    config.NamespacedName  `json:"template"`
+	Name        string                 `json:"name"`
+	Namespace   string                 `json:"namespace"`
+	Sensitive   bool                   `json:"sensitive"`
+	Project     string                 `json:"project"`
+	Alias       string                 `json:"alias"`
+	Description string                 `json:"description"`
+	CreatedTime *time.Time             `json:"createdTime"`
+	Properties  map[string]interface{} `json:"properties,omitempty"`
+	// PropertiesFrom names the Secret key a config reads its properties from.
+	PropertiesFrom *PropertiesFrom               `json:"propertiesFrom,omitempty"`
+	Shared         bool                          `json:"shared"`
+	Secret         *corev1.Secret                `json:"-"`
+	Targets        []*config.ClusterTargetStatus `json:"targets"`
 	// Legacy marks a config kept as a Secret VelaUX writes rather than a Config
 	// the controller renders.
 	Legacy bool `json:"legacy,omitempty"`
@@ -289,6 +401,19 @@ type Config struct {
 // ListConfigResponse is the response body for listing the configs
 type ListConfigResponse struct {
 	Configs []*Config `json:"configs"`
+}
+
+// SecretSummary names a Secret a config's properties may come from: its type and
+// keys, never what they hold.
+type SecretSummary struct {
+	Name string   `json:"name"`
+	Type string   `json:"type"`
+	Keys []string `json:"keys"`
+}
+
+// ListSecretsResponse lists the Secrets where a config is made.
+type ListSecretsResponse struct {
+	Secrets []*SecretSummary `json:"secrets"`
 }
 
 // ListConfigTemplateResponse is the response body for listing the config templates
@@ -567,6 +692,43 @@ type ApplicationStatus struct {
 	// ChangedOutsideVelaUX is whether the spec changed after VelaUX last deployed it. KubeVela doesn't roll such a
 	// change out while the publishVersion of that deploy stays.
 	ChangedOutsideVelaUX bool `json:"changedOutsideVelaux,omitempty"`
+	// Redirects are the types the Application names that KubeVela renders with
+	// the definition replacing them, from its Redirected condition.
+	Redirects []TypeRedirect `json:"redirects,omitempty"`
+}
+
+// TypeRedirect is a type an Application names that KubeVela redirected to the
+// definition declaring it replaces it.
+type TypeRedirect struct {
+	// Kind is the kind of definition, such as ComponentDefinition.
+	Kind string `json:"kind"`
+	// Type is the type as the Application writes it.
+	Type string `json:"type"`
+	// RedirectedTo is the replacing definition as Applications name it.
+	RedirectedTo string `json:"redirectedTo"`
+	// Denied is set when the Application's user may not get the replacing
+	// definition, so the type does not render.
+	Denied bool `json:"denied,omitempty"`
+}
+
+// AppliedResource is an object an env's Application applied, and the cluster
+// it is on: local for the hub.
+type AppliedResource struct {
+	Cluster    string `json:"cluster"`
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Namespace  string `json:"namespace,omitempty"`
+	Name       string `json:"name"`
+}
+
+// ListAppliedResourcesResponse is what an env's Application applied.
+type ListAppliedResourcesResponse struct {
+	Resources []AppliedResource `json:"resources"`
+}
+
+// ListApplicationTraitsResponse is a component's traits.
+type ListApplicationTraitsResponse struct {
+	Traits []*ApplicationTrait `json:"traits"`
 }
 
 // ReconcileIntervalRequest sets an Application's resync period; empty clears it.
@@ -849,10 +1011,15 @@ type ApplicationResourceInfo struct {
 
 // ComponentBase component  base model
 type ComponentBase struct {
-	Name          string                        `json:"name"`
-	Alias         string                        `json:"alias"`
-	Description   string                        `json:"description"`
-	Labels        map[string]string             `json:"labels,omitempty"`
+	Name        string            `json:"name"`
+	Alias       string            `json:"alias"`
+	Description string            `json:"description"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	// Type is the component's type, named as a component's detail names it.
+	Type string `json:"type"`
+	// ComponentType is the component's type.
+	//
+	// Deprecated: use Type.
 	ComponentType string                        `json:"componentType"`
 	Main          bool                          `json:"main"`
 	Icon          string                        `json:"icon,omitempty"`
@@ -894,6 +1061,9 @@ type UpdateApplicationComponentRequest struct {
 	Labels      *map[string]string `json:"labels,omitempty"`
 	Properties  *string            `json:"properties,omitempty"`
 	DependsOn   *[]string          `json:"dependsOn" optional:"true"`
+	// UseType renames the component's type, as Use on a redirected type does:
+	// the properties stay as written.
+	UseType *string `json:"useType,omitempty" optional:"true"`
 }
 
 // DetailComponentResponse detail component response body
@@ -1052,6 +1222,10 @@ type DetailDefinitionResponse struct {
 	// OutputSchema is a source definition's `schema`: the value an
 	// Application reads with $(source.<name>).
 	OutputSchema *openapi3.Schema `json:"outputSchema,omitempty"`
+	// RedirectedFrom is the type asked for when no definition is named for it
+	// and this definition, which declares it replaces that type, was found
+	// instead, as KubeVela renders an Application naming it.
+	RedirectedFrom string `json:"redirectedFrom,omitempty"`
 }
 
 // UpdateUISchemaRequest the request body struct about updated ui schema
@@ -1069,7 +1243,11 @@ type UpdateDefinitionStatusRequest struct {
 
 // DefinitionBase is the definition base model
 type DefinitionBase struct {
+	// Name is the definition object's name, which the definition routes take.
 	Name string `json:"name"`
+	// Type is how an Application names the definition: its name, or crate/line/name
+	// for a crate's.
+	Type string `json:"type"`
 	// Namespace is where the definition is; Scope says whether that is its
 	// project's ("project") or the system namespace ("global").
 	Namespace string `json:"namespace,omitempty"`
@@ -1083,6 +1261,9 @@ type DefinitionBase struct {
 	Status      string            `json:"status"`
 	Labels      map[string]string `json:"labels"`
 	Category    string            `json:"category"`
+	// RequiresAddon names the addon the definition only works with, from its
+	// custom.definition.oam.dev/ui-requires-addon annotation.
+	RequiresAddon string `json:"requiresAddon,omitempty"`
 	// WorkloadType the component workload type
 	//
 	// Deprecated: it same as component.workload.type
@@ -1110,6 +1291,25 @@ type DefinitionBase struct {
 	Abstract bool `json:"abstract,omitempty"`
 	// Extends names the definition this one is built on.
 	Extends string `json:"extends,omitempty"`
+	// Replaces are the types the definition declares it replaces: an
+	// Application naming one, where no definition has that name, renders this
+	// one instead.
+	Replaces []string `json:"replaces,omitempty"`
+	// Deprecated marks a definition labelled deprecated, or left out by an
+	// addon upgrade. Unless DeprecatedPermitted, a new use of it is refused, so
+	// it is listed only for those asking for every definition.
+	Deprecated bool `json:"deprecated,omitempty"`
+	// DeprecatedPermitted admits a new use of a deprecated definition, with a
+	// warning.
+	DeprecatedPermitted bool `json:"deprecatedPermitted,omitempty"`
+	// DeprecatedBy is what left it out, as a person reads it: "addon fluxcd@4.0.0" or "crate kit@1.0.0".
+	DeprecatedBy string `json:"deprecatedBy,omitempty"`
+	// Retired marks a definition no new use may name, and whose existing
+	// Applications stop reconciling.
+	Retired bool `json:"retired,omitempty"`
+	// CurrentLine marks the highest ranking stable line of a crate's definition
+	// installed in more than one line.
+	CurrentLine bool `json:"currentLine,omitempty"`
 }
 
 // DefinitionUsageResponse is how much each namespace uses a definition, against
@@ -1527,6 +1727,8 @@ type UpdateApplicationTraitRequest struct {
 	Alias       string `json:"alias,omitempty" validate:"checkalias" optional:"true"`
 	Description string `json:"description,omitempty" optional:"true"`
 	Properties  string `json:"properties"`
+	// UseType renames the trait's type, as Use on a redirected type does.
+	UseType string `json:"useType,omitempty" optional:"true"`
 }
 
 // ApplicationTrait application trait
@@ -1622,6 +1824,8 @@ type DetailRevisionResponse struct {
 // SystemInfoResponse get SystemInfo
 type SystemInfoResponse struct {
 	SystemInfo
+	// Mode is what this VelaUX serves: hub, or portal.
+	Mode          string        `json:"mode,omitempty"`
 	SystemVersion SystemVersion `json:"systemVersion"`
 	StatisticInfo StatisticInfo `json:"statisticInfo,omitempty"`
 	// Capabilities are what the cluster's KubeVela controller can do.
@@ -1636,6 +1840,28 @@ type SystemInfo struct {
 	InstallTime                 time.Time          `json:"installTime,omitempty"`
 	DexUserDefaultProjects      []model.ProjectRef `json:"dexUserDefaultProjects,omitempty"`
 	DexUserDefaultPlatformRoles []string           `json:"dexUserDefaultPlatformRoles,omitempty"`
+	// ExperimentalFeatures are the experimental features switched on.
+	ExperimentalFeatures []string `json:"experimentalFeatures,omitempty"`
+	// ExperimentalAvailable are the experimental features an admin may switch
+	// on here: those whose feature gate VelaUX was started with.
+	ExperimentalAvailable []string `json:"experimentalAvailable,omitempty"`
+	// SSOOnly is password sign-in switched off.
+	SSOOnly bool `json:"ssoOnly,omitempty"`
+	// LoginSetByInstall is the sign-in set by the install, not changeable here.
+	LoginSetByInstall bool `json:"loginSetByInstall,omitempty"`
+}
+
+// PasswordSignInRequest allows or stops password sign-in under SSO by dex.
+type PasswordSignInRequest struct {
+	Allowed bool `json:"allowed"`
+	// EndSessions, when stopping it, refuses every password session from now
+	// on rather than letting each run out.
+	EndSessions bool `json:"endSessions"`
+}
+
+// ExperimentalFeatureRequest switches an experimental feature on or off.
+type ExperimentalFeatureRequest struct {
+	Enabled bool `json:"enabled"`
 }
 
 // StatisticInfo generated by cronJob running in backend
@@ -1660,8 +1886,11 @@ type SystemInfoRequest struct {
 
 // SystemVersion contains KubeVela version
 type SystemVersion struct {
+	// VelaVersion is the KubeVela library VelaUX was built with.
 	VelaVersion string `json:"velaVersion"`
 	GitVersion  string `json:"gitVersion"`
+	// KubeVelaVersion is the KubeVela controller's, as installed on the cluster.
+	KubeVelaVersion string `json:"kubeVelaVersion,omitempty"`
 }
 
 // ControllerCapabilities are the features of the cluster's KubeVela controller
@@ -1673,6 +1902,11 @@ type ControllerCapabilities struct {
 	ReconcileInterval bool `json:"reconcileInterval"`
 	// WorkflowRestart is whether it restarts an Application's workflow on request.
 	WorkflowRestart bool `json:"workflowRestart"`
+	// WorkflowLoops is whether it runs a workflow step's forEach.
+	WorkflowLoops bool `json:"workflowLoops"`
+	// GlobalSharedWorkflows is whether it finds a workflowRef in the system
+	// namespace when the Application's namespace has no Workflow of that name.
+	GlobalSharedWorkflows bool `json:"globalSharedWorkflows"`
 }
 
 // ChartVersionListResponse contains helm chart versions info
@@ -1752,6 +1986,17 @@ type CreateUserRequest struct {
 	Email    string   `json:"email" validate:"checkemail"`
 	Password string   `json:"password" validate:"checkpassword"`
 	Roles    []string `json:"roles"`
+	// Service makes a service account, with no password or email.
+	Service bool `json:"service,omitempty" optional:"true"`
+	// CallLimit is the user's own limit on calls, in place of the server's.
+	CallLimit *CallLimit `json:"callLimit,omitempty" optional:"true"`
+}
+
+// CallLimit is how often a caller may call: PerSecond calls a second, in
+// bursts of up to Burst. A PerSecond of 0 is no limit.
+type CallLimit struct {
+	PerSecond float64 `json:"perSecond"`
+	Burst     int     `json:"burst"`
 }
 
 // UpdateUserRequest update user request
@@ -1760,6 +2005,10 @@ type UpdateUserRequest struct {
 	Password string    `json:"password,omitempty" validate:"checkpassword" optional:"true"`
 	Email    string    `json:"email,omitempty" validate:"checkemail" optional:"true"`
 	Roles    *[]string `json:"roles"`
+	// CallLimit sets the user's own limit on calls, when given.
+	CallLimit *CallLimit `json:"callLimit,omitempty" optional:"true"`
+	// DefaultCallLimit puts the user back on the server's limit.
+	DefaultCallLimit bool `json:"defaultCallLimit,omitempty" optional:"true"`
 }
 
 // ListUserResponse list user response
@@ -1776,6 +2025,22 @@ type UserBase struct {
 	Email         string    `json:"email"`
 	Alias         string    `json:"alias,omitempty"`
 	Disabled      bool      `json:"disabled"`
+	// Service is a service account, which acts only through service access keys.
+	Service bool `json:"service,omitempty"`
+	// FromPortal is a service account made for a Global Portal's account of the same name.
+	FromPortal bool `json:"fromPortal,omitempty"`
+	// Installed is a service account the install declares for its token integrations.
+	Installed bool `json:"installed,omitempty"`
+	// CallLimit is the user's own limit on calls; absent is the server's.
+	CallLimit *CallLimit `json:"callLimit,omitempty"`
+	// SignIn is how the user last signed in: password, or sso: and the connector.
+	SignIn string `json:"signIn,omitempty"`
+	// Provisioned is a user an identity provider manages over SCIM.
+	Provisioned bool `json:"provisioned,omitempty"`
+	// SignInGroups are the groups the user last signed in with; ScimGroups,
+	// the groups SCIM gives them.
+	SignInGroups []string `json:"signInGroups,omitempty"`
+	ScimGroups   []string `json:"scimGroups,omitempty"`
 }
 
 // ListUserOptions list user options
@@ -2393,8 +2658,7 @@ type ExpressionIssue struct {
 	Fix string `json:"fix,omitempty"`
 }
 
-// Customisation is how this VelaUX is branded, kept in the
-// velaux-configuration ConfigMap.
+// Customisation is how this VelaUX is branded, kept in the ConfigMap it names.
 type Customisation struct {
 	// PageTitle is the browser tab's title.
 	PageTitle string `json:"pageTitle,omitempty"`
@@ -2423,6 +2687,9 @@ type Customisation struct {
 	// sends it is refused if the ConfigMap has changed since; one without it
 	// saves regardless.
 	ResourceVersion string `json:"resourceVersion,omitempty"`
+	// ConfigMap is the ConfigMap in vela-system the branding is kept in; it is
+	// never stored.
+	ConfigMap string `json:"configMap,omitempty"`
 }
 
 // Term is the singular and plural a renamed word takes.
@@ -2645,6 +2912,723 @@ type UpdateGroupMappingRequest struct {
 	Groups map[string][]GroupProjectRoleBase `json:"groups"`
 }
 
+// CreateServiceKeyRequest is a service key an admin asks for.
+type CreateServiceKeyRequest struct {
+	Name  string `json:"name" validate:"checkname"`
+	Scope string `json:"scope"`
+	// ExpiresAt is when the key stops working; zero is the longest a key may live.
+	ExpiresAt time.Time `json:"expiresAt,omitempty"`
+	// AllowedFrom is the networks (CIDRs, or single addresses) the key may be
+	// used from; empty is any.
+	AllowedFrom []string `json:"allowedFrom,omitempty"`
+	// Account is the service account a service key acts as; only a service key names one.
+	Account string `json:"account,omitempty" optional:"true"`
+	// Permissions is the permission sets a personal or service key is held
+	// to, such as applications-read or a custom set; the hubs-* sets only on a
+	// Global Portal. Old names such as applications:read name their sets. A
+	// portal key names none.
+	Permissions []string `json:"permissions,omitempty" optional:"true"`
+	// Rules is a personal or service key's own rules, held to as one more set.
+	// A personal or service key names at least one set or rule.
+	Rules []PermissionRule `json:"rules,omitempty" optional:"true"`
+	// HubLabels limits a personal or service key to a portal's hubs carrying
+	// all of these key=value labels; empty is every hub.
+	HubLabels []string `json:"hubLabels,omitempty" optional:"true"`
+}
+
+// CreateServiceKeyResponse carries the key itself, the only time it is shown.
+type CreateServiceKeyResponse struct {
+	ServiceKeyBase
+	Key string `json:"key"`
+}
+
+// ServiceKeyBase is a service key without its secret.
+type ServiceKeyBase struct {
+	ID           string    `json:"id"`
+	Name         string    `json:"name"`
+	Scope        string    `json:"scope"`
+	Creator      string    `json:"creator"`
+	CreateTime   time.Time `json:"createTime"`
+	ExpiresAt    time.Time `json:"expiresAt,omitempty"`
+	LastUsedAt   time.Time `json:"lastUsedAt,omitempty"`
+	LastUsedFrom string    `json:"lastUsedFrom,omitempty"`
+	AllowedFrom  []string  `json:"allowedFrom,omitempty"`
+	// Account is the service account a service key acts as.
+	Account string `json:"account,omitempty"`
+	// Permissions is the permission sets a personal or service key is held to.
+	Permissions []string `json:"permissions,omitempty"`
+	// Rules is a personal or service key's own rules, held to as one more set.
+	Rules []PermissionRule `json:"rules,omitempty"`
+	// HubLabels limits a personal or service key to a portal's hubs carrying all of these key=value labels.
+	HubLabels []string `json:"hubLabels,omitempty"`
+}
+
+// TokenIntegration is a provider whose tokens machines sign in with, and the
+// rules saying which tokens act as which service account.
+type TokenIntegration struct {
+	Name  string `json:"name" validate:"checkname"`
+	Alias string `json:"alias,omitempty" optional:"true"`
+	// Type is okta, github, kubernetes or oidc.
+	Type string `json:"type"`
+	// Issuer is the tokens' iss, and Audience what their aud must hold.
+	Issuer   string `json:"issuer"`
+	Audience string `json:"audience"`
+	// JWKSURL is where the signing keys are, when not found by OIDC discovery at Issuer.
+	JWKSURL string `json:"jwksURL,omitempty" optional:"true"`
+	// CABundle is the PEM CA to trust when fetching keys.
+	CABundle string `json:"caBundle,omitempty" optional:"true"`
+	Disabled bool   `json:"disabled,omitempty" optional:"true"`
+	// Installed is an integration the install declares, changed only there.
+	Installed bool `json:"installed,omitempty" optional:"true"`
+	// Rules are checked in order; the first whose claims all match wins.
+	Rules      []TokenRule `json:"rules,omitempty" optional:"true"`
+	CreateTime time.Time   `json:"createTime,omitempty" optional:"true"`
+	LastUsedAt time.Time   `json:"lastUsedAt,omitempty" optional:"true"`
+	// LastUsedBy is the subject of the last token signed in with.
+	LastUsedBy string `json:"lastUsedBy,omitempty" optional:"true"`
+}
+
+// TokenRule is which tokens act as a service account, and what they may do.
+type TokenRule struct {
+	ID     string       `json:"id,omitempty" optional:"true"`
+	Claims []ClaimMatch `json:"claims"`
+	// Account is the service account a matching token acts as.
+	Account string `json:"account"`
+	// Permissions, Rules and HubLabels are as on a service access key.
+	Permissions []string         `json:"permissions"`
+	Rules       []PermissionRule `json:"rules,omitempty" optional:"true"`
+	HubLabels   []string         `json:"hubLabels,omitempty" optional:"true"`
+}
+
+// ClaimMatch is one claim a token must carry for a rule to match: by equals,
+// prefix, or (where switched on) glob.
+type ClaimMatch struct {
+	Claim string `json:"claim"`
+	Op    string `json:"op"`
+	Value string `json:"value"`
+}
+
+// ListTokenIntegrationsResponse is every token integration.
+type ListTokenIntegrationsResponse struct {
+	Integrations []TokenIntegration `json:"integrations"`
+}
+
+// TestTokenRequest is a token to check against the integrations, signing nothing in.
+type TestTokenRequest struct {
+	Token string `json:"token"`
+}
+
+// TokenTestResult is what a token would sign in as, or why it would not.
+type TokenTestResult struct {
+	Integration string `json:"integration,omitempty"`
+	Verified    bool   `json:"verified"`
+	// Problem is why the token would be refused; empty if it would sign in.
+	Problem string `json:"problem,omitempty"`
+	// Rule is the matching rule, counted from 1 as listed; 0 is none.
+	Rule        int                    `json:"rule,omitempty"`
+	Account     string                 `json:"account,omitempty"`
+	Permissions []string               `json:"permissions,omitempty"`
+	Rules       []PermissionRule       `json:"rules,omitempty"`
+	HubLabels   []string               `json:"hubLabels,omitempty"`
+	Claims      map[string]interface{} `json:"claims,omitempty"`
+}
+
+// MachineAccess is how machines may sign in to this VelaUX.
+type MachineAccess struct {
+	// PersonalKeysOff and ServiceKeysOff refuse personal and service access
+	// keys, made or used.
+	PersonalKeysOff bool `json:"personalKeysOff"`
+	ServiceKeysOff  bool `json:"serviceKeysOff"`
+	// Globs lets token rules match a claim by glob pattern.
+	Globs bool `json:"globs"`
+	// ReadOnlyUsers and ReadOnlyGroups are whose personal and service keys
+	// may only read.
+	ReadOnlyUsers  []string `json:"readOnlyUsers"`
+	ReadOnlyGroups []string `json:"readOnlyGroups"`
+}
+
+// CreateJoinTokenResponse is a join token, shown this once.
+type CreateJoinTokenResponse struct {
+	Token     string    `json:"token"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// JoinHubRequest is a hub adding itself to a portal with a join token.
+type JoinHubRequest struct {
+	Token    string            `json:"token"`
+	Name     string            `json:"name" validate:"checkname"`
+	Alias    string            `json:"alias,omitempty" optional:"true"`
+	Labels   map[string]string `json:"labels,omitempty" optional:"true"`
+	URL      string            `json:"url"`
+	Key      string            `json:"key"`
+	CABundle string            `json:"caBundle,omitempty" optional:"true"`
+}
+
+// PortalTrust is how a hub tells who a portal is calling for.
+type PortalTrust struct {
+	// Issuer is the login provider whose ID tokens the hub accepts.
+	Issuer string `json:"issuer,omitempty" optional:"true"`
+	// Audience is the client ID those tokens are issued to: the portal's.
+	Audience string `json:"audience,omitempty" optional:"true"`
+	// PortalKey is the portal's Ed25519 public key, base64, for its local users.
+	PortalKey string `json:"portalKey,omitempty" optional:"true"`
+	// AllowNames lets a portal name a user without proving who they are.
+	AllowNames bool `json:"allowNames,omitempty" optional:"true"`
+	// PortalRoles is which platform roles the hub takes on the portal's own
+	// word: empty for none, view for roles that only view definitions,
+	// clusters, targets, addons and projects, or all.
+	PortalRoles string `json:"portalRoles,omitempty" optional:"true"`
+	// PortalProjectRoles is which project roles the hub takes from the
+	// portal's groups: empty for none, view for roles that only list and
+	// view, or all. Roles from groups the IdP signed are taken whole.
+	PortalProjectRoles string `json:"portalProjectRoles,omitempty" optional:"true"`
+	// JobIssuers are the CI providers whose job tokens the hub checks itself,
+	// for jobs the portal signs in.
+	JobIssuers []JobIssuer `json:"jobIssuers,omitempty" optional:"true"`
+	// JobAccounts are the service accounts the portal may say such a job acts as.
+	JobAccounts []string `json:"jobAccounts,omitempty" optional:"true"`
+	// AllowedConnectors are the portal's sign-in connectors whose users the
+	// hub takes, such as okta-eu, and "local" for the portal's own password
+	// users. Empty takes any. Service accounts and CI jobs are not affected.
+	AllowedConnectors []string `json:"allowedConnectors,omitempty" optional:"true"`
+	// ConnectorsSetByInstall is AllowedConnectors set by the install, not changeable here.
+	ConnectorsSetByInstall bool `json:"connectorsSetByInstall,omitempty" optional:"true"`
+	// RequiredGroups are the login provider groups, one of which a person
+	// the portal signs in must be in for the hub to take them. Empty takes
+	// anyone. The portal's own password users carry no groups; service
+	// accounts and CI jobs are not affected.
+	RequiredGroups []string `json:"requiredGroups,omitempty" optional:"true"`
+	// GroupsSetByInstall is RequiredGroups set by the install, not changeable here.
+	GroupsSetByInstall bool `json:"groupsSetByInstall,omitempty" optional:"true"`
+}
+
+// ApplyDefinitionRequest is a global definition's spec to apply as a whole.
+type ApplyDefinitionRequest struct {
+	Type string          `json:"type"`
+	Spec json.RawMessage `json:"spec"`
+	// Release is the portal release applying it, stamped on the definition
+	// so a later release can tell whether it has been changed since.
+	Release string `json:"release,omitempty" optional:"true"`
+}
+
+// How a definition on a hub has drifted from what releases put there.
+const (
+	// DefinitionDriftUnreleased is a definition no release put on the hub.
+	DefinitionDriftUnreleased = "unreleased"
+	// DefinitionDriftChanged is a definition changed since the release that put it there.
+	DefinitionDriftChanged = "changed"
+)
+
+// What applying a definition did, or would do on a dry run.
+const (
+	DefinitionCreated   = "created"
+	DefinitionChanged   = "changed"
+	DefinitionUnchanged = "unchanged"
+)
+
+// ApplyDefinitionResponse is what applying a definition did, or would do.
+type ApplyDefinitionResponse struct {
+	Result string `json:"result"`
+	// Differs is the dotted spec paths a change replaces.
+	Differs []string `json:"differs,omitempty"`
+	// Drift is how the definition had drifted from what releases put there,
+	// for a release's apply; empty is none.
+	Drift string `json:"drift,omitempty"`
+	// HeldRelease is the release that last put the definition there.
+	HeldRelease string `json:"heldRelease,omitempty"`
+}
+
+// StageReleaseRequest is a change to stage on a portal: a whole definition,
+// as kubectl would apply it, or an addon or crate version.
+type StageReleaseRequest struct {
+	// Object is a whole definition to release.
+	Object json.RawMessage `json:"object,omitempty" optional:"true"`
+	// Install is an addon or crate version to release, in place of Object.
+	Install *StageInstall `json:"install,omitempty" optional:"true"`
+}
+
+// StageInstall is an addon or crate (kind module) version to release: each
+// hub pins it, pulling the version from its own registry of that name.
+type StageInstall struct {
+	Kind       string          `json:"kind"`
+	Name       string          `json:"name"`
+	Version    string          `json:"version"`
+	Registry   string          `json:"registry"`
+	Properties json.RawMessage `json:"properties,omitempty" optional:"true"`
+}
+
+// Where a release stands.
+const (
+	ReleaseStaged   = "staged"
+	ReleaseDeployed = "deployed"
+	ReleaseDone     = "done"
+	ReleaseFailed   = "failed"
+	ReleaseStopped  = "stopped"
+)
+
+// What blocks a release until acknowledged.
+const (
+	// ConflictDrift is a hub holding something no release put there, or
+	// something changed since.
+	ConflictDrift = "drift"
+	// ConflictInFlight is another release of the same thing not yet done or stopped.
+	ConflictInFlight = "in-flight"
+	// ConflictWontApply is a hub that refuses the release when asked.
+	ConflictWontApply = "wont-apply"
+)
+
+// Release is a change staged on a portal, deployed and promoted along its
+// release path a step at a time.
+type Release struct {
+	ID      string          `json:"id"`
+	Kind    string          `json:"kind"`
+	Type    string          `json:"type"`
+	Name    string          `json:"name"`
+	Version string          `json:"version"`
+	Spec    json.RawMessage `json:"spec,omitempty"`
+	State   string          `json:"state"`
+	// Step is the step last deployed or promoted to, -1 while only staged.
+	Step       int                 `json:"step"`
+	Steps      []ReleaseStepStatus `json:"steps"`
+	Conflicts  []ReleaseConflict   `json:"conflicts"`
+	StagedBy   string              `json:"stagedBy"`
+	Watch      string              `json:"watch,omitempty"`
+	CreateTime time.Time           `json:"createTime"`
+	UpdateTime time.Time           `json:"updateTime"`
+}
+
+// ReleaseStepStatus is a step on the path as the release found it: its hubs
+// and how each went, or would go before the step is reached.
+type ReleaseStepStatus struct {
+	Name   string       `json:"name"`
+	Labels []string     `json:"labels"`
+	Hubs   []ReleaseHub `json:"hubs"`
+}
+
+// ReleaseHub is one hub's part in a release step.
+type ReleaseHub struct {
+	Hub     string   `json:"hub"`
+	Result  string   `json:"result,omitempty"`
+	Differs []string `json:"differs,omitempty"`
+	Error   string   `json:"error,omitempty"`
+	// Applied is set once the release was applied, rather than checked, there.
+	Applied bool   `json:"applied,omitempty"`
+	By      string `json:"by,omitempty"`
+	// Skipped is why the hub is never released to: a KubeVela older than
+	// 1.12, or one not known yet.
+	Skipped string `json:"skipped,omitempty"`
+}
+
+// ReleaseConflict is something that blocks a release until acknowledged.
+type ReleaseConflict struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+	Hub  string `json:"hub,omitempty"`
+	// Step is the step it blocks, or -1 for every step.
+	Step           int        `json:"step"`
+	Detail         string     `json:"detail"`
+	AcknowledgedBy string     `json:"acknowledgedBy,omitempty"`
+	AcknowledgedAt *time.Time `json:"acknowledgedAt,omitempty"`
+}
+
+// ListReleasesResponse is every release, newest first.
+type ListReleasesResponse struct {
+	Releases []Release `json:"releases"`
+}
+
+// JobIssuer is a CI provider whose job tokens a hub accepts through its portal.
+type JobIssuer struct {
+	Issuer   string `json:"issuer"`
+	Audience string `json:"audience"`
+}
+
+// ListServiceKeysResponse is every service key.
+type ListServiceKeysResponse struct {
+	Keys []ServiceKeyBase `json:"keys"`
+	// MaxLifetimeHours is the longest a key made here may live.
+	MaxLifetimeHours int `json:"maxLifetimeHours"`
+}
+
+// HubBase is a hub a portal serves. Its service key is never returned.
+type HubBase struct {
+	Name       string            `json:"name"`
+	Alias      string            `json:"alias,omitempty"`
+	Labels     map[string]string `json:"labels,omitempty"`
+	URL        string            `json:"url"`
+	CABundle   string            `json:"caBundle,omitempty"`
+	CreateTime time.Time         `json:"createTime"`
+	UpdateTime time.Time         `json:"updateTime"`
+	// Health is the portal's last check of the hub; absent until the first.
+	Health *HubHealth `json:"health,omitempty"`
+	// KeyExpiresAt is when the portal's key for the hub ends; absent until
+	// the portal has asked the hub. The portal replaces it well before then.
+	KeyExpiresAt *time.Time `json:"keyExpiresAt,omitempty"`
+	// KeyNeverEnds is a key the hub says has no end, made before keys had one.
+	KeyNeverEnds bool `json:"keyNeverEnds,omitempty"`
+	// TrustIssues are where the hub's portal trust differs from what this
+	// portal needs, as last checked; fixed on the hub, by its admin.
+	TrustIssues []string `json:"trustIssues,omitempty"`
+	// TrustChecked is a hub whose portal trust was read; a hub too old to
+	// say is never checked.
+	TrustChecked bool `json:"trustChecked,omitempty"`
+	// RequiredGroups are the groups, one of which the hub requires of people
+	// the portal signs in, as last checked.
+	RequiredGroups []string `json:"requiredGroups,omitempty"`
+	// Closed is a hub the signed-in user is in none of the required groups
+	// of, so cannot enter.
+	Closed bool `json:"closed,omitempty"`
+}
+
+// HubHealth is what a portal last saw of a hub, from the hub's system info.
+type HubHealth struct {
+	Reachable bool      `json:"reachable"`
+	CheckedAt time.Time `json:"checkedAt"`
+	// LastSeen is when the hub last answered, kept while it is down.
+	LastSeen        *time.Time `json:"lastSeen,omitempty"`
+	KubeVelaVersion string     `json:"kubeVelaVersion,omitempty"`
+	Error           string     `json:"error,omitempty"`
+}
+
+// CreateHubRequest adds a hub, with a service key minted on that hub.
+type CreateHubRequest struct {
+	Name     string            `json:"name" validate:"checkname"`
+	Alias    string            `json:"alias,omitempty" validate:"checkalias" optional:"true"`
+	Labels   map[string]string `json:"labels,omitempty" optional:"true"`
+	URL      string            `json:"url"`
+	CABundle string            `json:"caBundle,omitempty" optional:"true"`
+	Key      string            `json:"key"`
+}
+
+// UpdateHubRequest changes a hub. An empty key keeps the one it has.
+type UpdateHubRequest struct {
+	Alias    string            `json:"alias,omitempty" validate:"checkalias" optional:"true"`
+	Labels   map[string]string `json:"labels,omitempty" optional:"true"`
+	URL      string            `json:"url"`
+	CABundle string            `json:"caBundle,omitempty" optional:"true"`
+	Key      string            `json:"key,omitempty" optional:"true"`
+}
+
+// HubSettings is how a portal lays out its hubs.
+type HubSettings struct {
+	// GroupBy is the label key the hub picker and filters group hubs by; empty groups none.
+	GroupBy string `json:"groupBy"`
+	// ReleasePath is the steps a release is deployed and promoted through, set
+	// on its own with PUT /hub_settings/release_path.
+	ReleasePath []ReleaseStep `json:"releasePath,omitempty" optional:"true"`
+}
+
+// ReleaseStep is a step on a portal's release path: the hubs carrying every
+// one of its labels, key=value, that no earlier step took.
+type ReleaseStep struct {
+	Name   string   `json:"name"`
+	Labels []string `json:"labels"`
+}
+
+// ReleasePathRequest is a portal's whole release path, in order.
+type ReleasePathRequest struct {
+	Steps []ReleaseStep `json:"steps"`
+}
+
+// ListHubsResponse is every hub a portal serves.
+type ListHubsResponse struct {
+	Hubs []HubBase `json:"hubs"`
+}
+
+// AllHubsApplicationsResponse is every hub's applications, read as the signed-in user.
+type AllHubsApplicationsResponse struct {
+	Hubs         []HubPart        `json:"hubs"`
+	Applications []HubApplication `json:"applications"`
+	// Page is where this page sits among every match, when one was asked for.
+	Page *HubPageInfo `json:"page,omitempty"`
+}
+
+// HubPageInfo is one page of a read across hubs among everything matching.
+type HubPageInfo struct {
+	// Total is how many match, across the hubs that have answered.
+	Total int `json:"total"`
+	// Next is the cursor for the page after this one; empty on the last.
+	Next string `json:"next,omitempty"`
+	// Health counts the applications matching in each health, and all of
+	// them, before the health filter.
+	Health map[string]int `json:"health,omitempty"`
+	// Labels are the applications' own labels (key=value) to filter by,
+	// before the label filter.
+	Labels []string `json:"labels,omitempty"`
+}
+
+// HubPart is one hub's part of a read across hubs: how many it gave, and why not all.
+type HubPart struct {
+	Name   string            `json:"name"`
+	Alias  string            `json:"alias,omitempty"`
+	Labels map[string]string `json:"labels,omitempty"`
+	// KubeVelaVersion is what the hub last reported in its health check.
+	KubeVelaVersion string `json:"kubeVelaVersion,omitempty"`
+	// Count is how many items the hub gave.
+	Count int    `json:"count"`
+	Error string `json:"error,omitempty"`
+	// ReadAt is when the hub gave this answer; the portal reuses recent answers.
+	ReadAt *time.Time `json:"readAt,omitempty"`
+	// Pending is a hub still being read when the page was answered; its
+	// answer is kept for the next page.
+	Pending bool `json:"pending,omitempty"`
+}
+
+// HubApplication is an application on one hub, with the clusters behind each env it runs in.
+type HubApplication struct {
+	Hub         string              `json:"hub"`
+	HubAlias    string              `json:"hubAlias,omitempty"`
+	Application *ApplicationBase    `json:"application"`
+	EnvClusters map[string][]string `json:"envClusters,omitempty"`
+}
+
+// AllHubsListResponse is one list read from every hub, as the signed-in user.
+type AllHubsListResponse struct {
+	Hubs  []HubPart `json:"hubs"`
+	Items []HubItem `json:"items"`
+	// Groups is each name once, with the versions hubs hold, for a page grouped by name.
+	Groups []HubGroup `json:"groups,omitempty"`
+	// Page is where this page sits among every match, when one was asked for.
+	Page *HubPageInfo `json:"page,omitempty"`
+}
+
+// HubGroup is one name across hubs: the item as the hubs holding its first
+// version give it, with what tells versions apart left out, and each version.
+type HubGroup struct {
+	Name     string          `json:"name"`
+	Item     json.RawMessage `json:"item"`
+	Versions []HubVersion    `json:"versions"`
+}
+
+// HubVersion is one version of a name and the hubs holding it. Differs is
+// where it differs from the first version, which most hubs hold.
+type HubVersion struct {
+	ID      string   `json:"id"`
+	Hubs    []string `json:"hubs"`
+	Differs []string `json:"differs,omitempty"`
+}
+
+// HubVersionSpec is what one version of a name holds, and the hubs holding it.
+type HubVersionSpec struct {
+	ID   string          `json:"id"`
+	Hubs []string        `json:"hubs"`
+	Spec json.RawMessage `json:"spec"`
+}
+
+// HubItem is one item as its hub gave it.
+type HubItem struct {
+	Hub  string          `json:"hub"`
+	Item json.RawMessage `json:"item"`
+}
+
+// ArtifactRegistry is an OCI registry a portal watches for new versions.
+// Its credentials are never shown.
+type ArtifactRegistry struct {
+	Name           string    `json:"name"`
+	URL            string    `json:"url"`
+	PlainHTTP      bool      `json:"plainHTTP,omitempty"`
+	Insecure       bool      `json:"insecure,omitempty"`
+	HasCredentials bool      `json:"hasCredentials"`
+	CreateTime     time.Time `json:"createTime"`
+	UpdateTime     time.Time `json:"updateTime"`
+}
+
+// CreateArtifactRegistryRequest adds a registry. URL is oci://host[/path].
+type CreateArtifactRegistryRequest struct {
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	Username  string `json:"username,omitempty" optional:"true"`
+	Password  string `json:"password,omitempty" optional:"true"`
+	PlainHTTP bool   `json:"plainHTTP,omitempty" optional:"true"`
+	Insecure  bool   `json:"insecure,omitempty" optional:"true"`
+}
+
+// UpdateArtifactRegistryRequest changes a registry. An empty password keeps
+// the credentials kept; ClearCredentials removes them.
+type UpdateArtifactRegistryRequest struct {
+	URL              string `json:"url"`
+	Username         string `json:"username,omitempty" optional:"true"`
+	Password         string `json:"password,omitempty" optional:"true"`
+	ClearCredentials bool   `json:"clearCredentials,omitempty" optional:"true"`
+	PlainHTTP        bool   `json:"plainHTTP,omitempty" optional:"true"`
+	Insecure         bool   `json:"insecure,omitempty" optional:"true"`
+}
+
+// ListArtifactRegistriesResponse is every registry, by name.
+type ListArtifactRegistriesResponse struct {
+	Registries []ArtifactRegistry `json:"registries"`
+}
+
+// ApplyInstallRequest pins an addon or module, as a release does, to a version
+// from one of the hub's own registries, with properties passed to an addon.
+type ApplyInstallRequest struct {
+	Version    string          `json:"version"`
+	Registry   string          `json:"registry"`
+	Properties json.RawMessage `json:"properties,omitempty" optional:"true"`
+	// Release is the portal release applying it, stamped on what it applies.
+	Release string `json:"release,omitempty" optional:"true"`
+}
+
+// ReleaseWatch watches an OCI repository on one of the portal's registries
+// and stages a release of each new version of an addon or crate.
+type ReleaseWatch struct {
+	Name     string `json:"name"`
+	Registry string `json:"registry"`
+	// Repository is below the registry's path; the artifact's name unless set.
+	Repository string `json:"repository"`
+	// Kind is addon or module (a crate).
+	Kind     string `json:"kind"`
+	Artifact string `json:"artifact"`
+	// Range narrows the versions staged, as a semver constraint like ^1.4.
+	Range string `json:"range,omitempty"`
+	// HubRegistry is the registry each hub pulls the version from, by name.
+	HubRegistry string          `json:"hubRegistry"`
+	Properties  json.RawMessage `json:"properties,omitempty"`
+	// RunAs is the service account the watch stages releases as.
+	RunAs           string     `json:"runAs"`
+	IntervalSeconds int        `json:"intervalSeconds"`
+	LastVersion     string     `json:"lastVersion,omitempty"`
+	LastRelease     string     `json:"lastRelease,omitempty"`
+	LastChecked     *time.Time `json:"lastChecked,omitempty"`
+	LastError       string     `json:"lastError,omitempty"`
+	CreateTime      time.Time  `json:"createTime"`
+	UpdateTime      time.Time  `json:"updateTime"`
+}
+
+// CreateReleaseWatchRequest adds a release watch.
+type CreateReleaseWatchRequest struct {
+	Name            string          `json:"name"`
+	Registry        string          `json:"registry"`
+	Repository      string          `json:"repository,omitempty" optional:"true"`
+	Kind            string          `json:"kind"`
+	Artifact        string          `json:"artifact"`
+	Range           string          `json:"range,omitempty" optional:"true"`
+	HubRegistry     string          `json:"hubRegistry"`
+	Properties      json.RawMessage `json:"properties,omitempty" optional:"true"`
+	RunAs           string          `json:"runAs"`
+	IntervalSeconds int             `json:"intervalSeconds,omitempty" optional:"true"`
+}
+
+// ListReleaseWatchesResponse is every release watch, by name.
+type ListReleaseWatchesResponse struct {
+	Watches []ReleaseWatch `json:"watches"`
+}
+
+// StageWatchedVersionRequest stages one version a watch sees, by hand.
+type StageWatchedVersionRequest struct {
+	Version string `json:"version"`
+}
+
+// PermissionRule allows or denies actions on resources. A resource names the
+// project a set is granted in as {projectName}.
+type PermissionRule struct {
+	Resources []string `json:"resources"`
+	Actions   []string `json:"actions"`
+	// Effect is Allow or Deny; empty is Allow.
+	Effect string `json:"effect,omitempty" validate:"omitempty,oneof=Allow Deny"`
+}
+
+// PermissionSet is a named set of permission rules, defined once and granted
+// in one project or in every project.
+type PermissionSet struct {
+	Name        string           `json:"name"`
+	Alias       string           `json:"alias,omitempty"`
+	Description string           `json:"description,omitempty"`
+	BuiltIn     bool             `json:"builtIn,omitempty"`
+	Rules       []PermissionRule `json:"rules"`
+	// Grants is how many grants name the set.
+	Grants     int       `json:"grants"`
+	CreateTime time.Time `json:"createTime"`
+	UpdateTime time.Time `json:"updateTime"`
+}
+
+// PermissionSetRequest creates or replaces a permission set.
+type PermissionSetRequest struct {
+	Name        string           `json:"name" validate:"checkname"`
+	Alias       string           `json:"alias,omitempty" optional:"true"`
+	Description string           `json:"description,omitempty" optional:"true"`
+	Rules       []PermissionRule `json:"rules"`
+}
+
+// ListPermissionSetsResponse lists permission sets.
+type ListPermissionSetsResponse struct {
+	PermissionSets []*PermissionSet `json:"permissionSets"`
+}
+
+// GrantSubject is who a permission set is granted to: a user, an IdP group
+// or a service account.
+type GrantSubject struct {
+	Kind string `json:"kind" validate:"oneof=user group serviceAccount"`
+	Name string `json:"name" validate:"required"`
+}
+
+// PermissionSetGrant gives a set to a subject in a project, or in every
+// project (*).
+type PermissionSetGrant struct {
+	ID         string       `json:"id"`
+	Set        string       `json:"set"`
+	Subject    GrantSubject `json:"subject"`
+	Project    string       `json:"project"`
+	Creator    string       `json:"creator,omitempty"`
+	CreateTime time.Time    `json:"createTime"`
+}
+
+// CreateGrantRequest grants a set to a subject; the project is the request's
+// project query parameter.
+type CreateGrantRequest struct {
+	Subject GrantSubject `json:"subject"`
+}
+
+// ListGrantsResponse lists grants.
+type ListGrantsResponse struct {
+	Grants []*PermissionSetGrant `json:"grants"`
+}
+
+// PermissionAction is a resource and the actions routes check on it. Implies
+// lists, for an action, the actions it also allows.
+type PermissionAction struct {
+	Resource string              `json:"resource"`
+	Actions  []string            `json:"actions"`
+	Implies  map[string][]string `json:"implies,omitempty"`
+}
+
+// ListPermissionActionsResponse lists every resource and action a rule can name.
+type ListPermissionActionsResponse struct {
+	Resources []PermissionAction `json:"resources"`
+}
+
+// PermissionSource is a role or permission set that applies to a subject, and
+// how: platform or project for a role; direct, or group:<name>, for a set.
+type PermissionSource struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Via     string `json:"via"`
+	Project string `json:"project,omitempty"`
+}
+
+// EffectivePermissions is what applies to a subject in a project: each role
+// and set, and the rules they add up to.
+type EffectivePermissions struct {
+	Subject GrantSubject       `json:"subject"`
+	Project string             `json:"project,omitempty"`
+	From    []PermissionSource `json:"from"`
+	Rules   []PermissionRule   `json:"rules"`
+	// Account is the user a key acts as, when the subject is a key.
+	Account string `json:"account,omitempty"`
+	// KeySets is the permission sets a key is held to: a call is allowed
+	// where Rules allow it and one of these, or KeyRules, taken alone, does too.
+	KeySets []KeySetRules `json:"keySets,omitempty"`
+	// KeyRules is a key's own rules, held to as one more set.
+	KeyRules []PermissionRule `json:"keyRules,omitempty"`
+}
+
+// KeySetRules is a permission set a key is held to, with its rules in every
+// project; Missing is a set deleted since, which allows nothing.
+type KeySetRules struct {
+	Name    string           `json:"name"`
+	Rules   []PermissionRule `json:"rules,omitempty"`
+	Missing bool             `json:"missing,omitempty"`
+}
+
 // StaleProjectAccess is a project group still named in a RoleBinding after its project was deleted
 type StaleProjectAccess struct {
 	Namespace string `json:"namespace"`
@@ -2656,4 +3640,34 @@ type StaleProjectAccess struct {
 // ListStaleProjectAccessResponse lists the access left behind by deleted projects
 type ListStaleProjectAccessResponse struct {
 	Items []StaleProjectAccess `json:"items"`
+}
+
+// CreateScimSecretRequest is a SCIM secret an admin asks for.
+type CreateScimSecretRequest struct {
+	// ExpiresAt is when the secret stops working; zero is never.
+	ExpiresAt time.Time `json:"expiresAt,omitempty" optional:"true"`
+}
+
+// ScimSecretBase is a SCIM secret without the secret itself.
+type ScimSecretBase struct {
+	ID           string    `json:"id"`
+	Creator      string    `json:"creator"`
+	CreateTime   time.Time `json:"createTime"`
+	ExpiresAt    time.Time `json:"expiresAt,omitempty"`
+	LastUsedAt   time.Time `json:"lastUsedAt,omitempty"`
+	LastUsedFrom string    `json:"lastUsedFrom,omitempty"`
+}
+
+// CreateScimSecretResponse carries the secret itself, the only time it is shown.
+type CreateScimSecretResponse struct {
+	ScimSecretBase
+	Secret string `json:"secret"`
+}
+
+// ListScimSecretsResponse is every SCIM secret, newest first.
+type ListScimSecretsResponse struct {
+	Secrets []ScimSecretBase `json:"secrets"`
+	// BehindPortal is a hub that takes people and groups from its Global
+	// Portal, so its identity provider provisions the portal instead.
+	BehindPortal bool `json:"behindPortal,omitempty"`
 }

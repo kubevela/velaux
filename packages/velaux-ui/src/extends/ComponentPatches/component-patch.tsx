@@ -194,7 +194,7 @@ class ComponentPatch extends React.Component<Props, State> {
               <Form.Item label="Traits" {...init('traits', {})}>
                 <Row wrap={true}>
                   {traits.map((trait) => {
-                    const label = trait.alias ? trait.alias + '(' + trait.type + ')' : trait.type;
+                    const label = trait.alias ? trait.alias + ' (' + trait.type + ')' : trait.type;
                     const disable = traitPatchMap.get(trait.type)?.disable;
                     const icon = (
                       <AiOutlineDelete

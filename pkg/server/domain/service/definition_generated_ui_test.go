@@ -94,7 +94,8 @@ func TestDetailSourceDefinition(t *testing.T) {
 			types.SourceOutputSchema:  `{"type":"object","properties":{"host":{"type":"string"}}}`,
 		},
 	}
-	svc := &definitionServiceImpl{KubeClient: fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(def, cm).Build()}
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(def, cm).Build()
+	svc := &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 
 	detail, err := svc.DetailDefinition(context.Background(), "db", "source")
 	require.NoError(t, err)

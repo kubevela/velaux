@@ -45,5 +45,5 @@ func TestRenderDefaultUISchemaEmptyEnumLabel(t *testing.T) {
 		options[p.JSONKey] = p.Validate.Options
 	}
 	assert.Equal(t, []schema.Option{{Label: "Default", Value: ""}, {Label: "Memory", Value: "Memory"}}, options["medium"])
-	assert.Equal(t, []schema.Option{{Label: "Always", Value: "always"}, {Label: "(empty)", Value: ""}}, options["policy"])
+	assert.Equal(t, []schema.Option{{Label: "always", Value: "always"}, {Label: "(empty)", Value: ""}}, options["policy"])
 }

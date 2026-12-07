@@ -44,10 +44,12 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/appfile/dryrun"
+	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	pkgUtils "github.com/oam-dev/kubevela/pkg/utils"
 	appUtil "github.com/oam-dev/kubevela/pkg/utils/app"
@@ -102,6 +104,10 @@ type ApplicationService interface {
 	ListPolicies(ctx context.Context, app *model.Application) ([]*apisv1.PolicyBase, error)
 	CreatePolicy(ctx context.Context, app *model.Application, policy apisv1.CreatePolicyRequest) (*apisv1.PolicyBase, error)
 	ListSources(ctx context.Context, app *model.Application) []*apisv1.SourceBase
+	DetailSource(ctx context.Context, app *model.Application, name string) (*apisv1.SourceBase, error)
+	ListApplicationTraits(ctx context.Context, app *model.Application, compName string) ([]*apisv1.ApplicationTrait, error)
+	DetailApplicationTrait(ctx context.Context, app *model.Application, compName, traitType string) (*apisv1.ApplicationTrait, error)
+	GetAppliedResources(ctx context.Context, app *model.Application, envName string) ([]apisv1.AppliedResource, error)
 	CreateSource(ctx context.Context, app *model.Application, req apisv1.CreateSourceRequest) (*apisv1.SourceBase, error)
 	UpdateSource(ctx context.Context, app *model.Application, name string, req apisv1.UpdateSourceRequest) (*apisv1.SourceBase, error)
 	DeleteSource(ctx context.Context, app *model.Application, name string) error
@@ -350,6 +356,32 @@ func (c *applicationServiceImpl) GetApplicationStatus(ctx context.Context, appmo
 	return status, err
 }
 
+// GetAppliedResources is what an env's Application applied; none where it is not deployed.
+func (c *applicationServiceImpl) GetAppliedResources(ctx context.Context, app *model.Application, envName string) ([]apisv1.AppliedResource, error) {
+	status, err := c.GetApplicationStatus(ctx, app, envName)
+	if err != nil {
+		return nil, err
+	}
+	return appliedResourcesFrom(status), nil
+}
+
+// appliedResourcesFrom is the objects a status says were applied. KubeVela
+// leaves the cluster empty for the hub.
+func appliedResourcesFrom(status *apisv1.ApplicationStatus) []apisv1.AppliedResource {
+	out := []apisv1.AppliedResource{}
+	if status == nil {
+		return out
+	}
+	for _, r := range status.AppliedResources {
+		cluster := r.Cluster
+		if cluster == "" {
+			cluster = multicluster.ClusterLocalName
+		}
+		out = append(out, apisv1.AppliedResource{Cluster: cluster, APIVersion: r.APIVersion, Kind: r.Kind, Namespace: r.Namespace, Name: r.Name})
+	}
+	return out
+}
+
 // recordDeployedGeneration annotates the Application with the generation VelaUX just deployed, so a later change made
 // elsewhere can be told apart. Annotations don't move the generation.
 func (c *applicationServiceImpl) recordDeployedGeneration(ctx context.Context, app *v1beta1.Application) error {
@@ -392,6 +424,7 @@ func applicationStatusFrom(obj *unstructured.Unstructured) (*apisv1.ApplicationS
 		}
 	}
 	status.Dependencies = dependenciesOf(obj, raw)
+	status.Redirects = redirectsOf(status.Conditions)
 	status.Paused = reconciler.IsPaused(obj)
 	annotations := obj.GetAnnotations()
 	status.ReconcileInterval = annotations[oam.AnnotationReconcileInterval]
@@ -407,6 +440,25 @@ func applicationStatusFrom(obj *unstructured.Unstructured) (*apisv1.ApplicationS
 		status.Phase = common.ApplicationDeleting
 	}
 	return status, nil
+}
+
+// redirectedCondition is the condition KubeVela lists an Application's
+// redirected types on; its controller keeps the type unexported.
+const redirectedCondition = "Redirected"
+
+// redirectsOf reads the redirected types off the Redirected condition. KubeVela
+// before 1.12 sets none, so there are none.
+func redirectsOf(conditions []condition.Condition) []apisv1.TypeRedirect {
+	var out []apisv1.TypeRedirect
+	for _, c := range conditions {
+		if c.Type != redirectedCondition || c.Status != corev1.ConditionTrue {
+			continue
+		}
+		for _, r := range appfile.ParseRedirects(c.Message) {
+			out = append(out, apisv1.TypeRedirect{Kind: r.Kind, Type: r.Type, RedirectedTo: r.ReplacedBy, Denied: r.Denied})
+		}
+	}
+	return out
 }
 
 // dependenciesOf is what the Application's components depend on: its
@@ -1138,10 +1190,11 @@ func (c *applicationServiceImpl) renderOAMApplication(ctx context.Context, appMo
 
 	originalApp := &v1beta1.Application{}
 	if err := c.KubeClient.Get(ctx, types.NamespacedName{
-		Name:      appModel.Name,
+		Name:      deployAppName,
 		Namespace: env.Namespace,
 	}, originalApp); err == nil {
 		application.ResourceVersion = originalApp.ResourceVersion
+		keepLiveReconciliation(application, originalApp)
 	}
 
 	var component = model.ApplicationComponent{
@@ -1360,7 +1413,7 @@ func (c *applicationServiceImpl) GetApplicationComponent(ctx context.Context, ap
 	return &component, nil
 }
 
-func (c *applicationServiceImpl) UpdateComponent(ctx context.Context, _ *model.Application, component *model.ApplicationComponent, req apisv1.UpdateApplicationComponentRequest) (*apisv1.ComponentBase, error) {
+func (c *applicationServiceImpl) UpdateComponent(ctx context.Context, app *model.Application, component *model.ApplicationComponent, req apisv1.UpdateApplicationComponentRequest) (*apisv1.ComponentBase, error) {
 	if req.Alias != nil {
 		component.Alias = *req.Alias
 	}
@@ -1379,6 +1432,13 @@ func (c *applicationServiceImpl) UpdateComponent(ctx context.Context, _ *model.A
 	}
 	if req.Labels != nil {
 		component.Labels = *req.Labels
+	}
+	if req.UseType != nil {
+		if _, err := c.componentDefinition(ctx, app, *req.UseType); err != nil {
+			klog.Warningf("component definition %s get failure. %s", pkgUtils.Sanitize(*req.UseType), err.Error())
+			return nil, bcode.ErrComponentTypeNotSupport
+		}
+		component.Type = *req.UseType
 	}
 	if req.Properties != nil {
 		properties, err := model.NewJSONStructByString(*req.Properties)
@@ -1486,7 +1546,7 @@ func (c *applicationServiceImpl) componentDefinition(ctx context.Context, app *m
 			return nil, err
 		}
 	}
-	if err := c.KubeClient.Get(utils.WithProject(ctx, ""), types.NamespacedName{Name: name, Namespace: velatypes.DefaultKubeVelaNS}, cd); err != nil {
+	if err := c.ServerKubeClient.Get(ctx, types.NamespacedName{Name: name, Namespace: velatypes.DefaultKubeVelaNS}, cd); err != nil {
 		return nil, err
 	}
 	return cd, nil
@@ -1729,12 +1789,43 @@ func (c *applicationServiceImpl) DeleteApplicationTrait(ctx context.Context, app
 		return err
 	}
 	for i, trait := range comp.Traits {
-		if trait.Type == traitType {
+		if utils.DefinitionTypeKey(trait.Type) == traitType {
 			comp.Traits = append(comp.Traits[:i], comp.Traits[i+1:]...)
 			return c.Store.Put(ctx, &comp)
 		}
 	}
 	return bcode.ErrTraitNotExist
+}
+
+// ListApplicationTraits is a component's traits.
+func (c *applicationServiceImpl) ListApplicationTraits(ctx context.Context, app *model.Application, compName string) ([]*apisv1.ApplicationTrait, error) {
+	comp := model.ApplicationComponent{AppPrimaryKey: app.PrimaryKey(), Name: compName}
+	if err := c.Store.Get(ctx, &comp); err != nil {
+		if errors.Is(err, datastore.ErrRecordNotExist) {
+			return nil, bcode.ErrApplicationComponentNotExist
+		}
+		return nil, err
+	}
+	traits := make([]*apisv1.ApplicationTrait, 0, len(comp.Traits))
+	for _, t := range comp.Traits {
+		traits = append(traits, &apisv1.ApplicationTrait{Type: t.Type, Properties: t.Properties, Alias: t.Alias,
+			Description: t.Description, CreateTime: t.CreateTime, UpdateTime: t.UpdateTime})
+	}
+	return traits, nil
+}
+
+// DetailApplicationTrait is a component's trait of one type.
+func (c *applicationServiceImpl) DetailApplicationTrait(ctx context.Context, app *model.Application, compName, traitType string) (*apisv1.ApplicationTrait, error) {
+	traits, err := c.ListApplicationTraits(ctx, app, compName)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range traits {
+		if utils.DefinitionTypeKey(t.Type) == traitType {
+			return t, nil
+		}
+	}
+	return nil, bcode.ErrTraitNotExist
 }
 
 func (c *applicationServiceImpl) UpdateApplicationTrait(ctx context.Context, app *model.Application, component *model.ApplicationComponent, traitType string, req apisv1.UpdateApplicationTraitRequest) (*apisv1.ApplicationTrait, error) {
@@ -1746,18 +1837,27 @@ func (c *applicationServiceImpl) UpdateApplicationTrait(ctx context.Context, app
 		return nil, err
 	}
 	for i, trait := range comp.Traits {
-		if trait.Type == traitType {
+		if utils.DefinitionTypeKey(trait.Type) == traitType {
 			properties, err := model.NewJSONStructByString(req.Properties)
 			if err != nil {
 				klog.Errorf("update trait failure,%s", err.Error())
 				return nil, bcode.ErrInvalidProperties
 			}
-			updatedTrait := model.ApplicationTrait{CreateTime: trait.CreateTime, UpdateTime: time.Now(), Properties: properties, Type: traitType, Alias: req.Alias, Description: req.Description}
+			newType := trait.Type
+			if req.UseType != "" && req.UseType != trait.Type {
+				for _, other := range comp.Traits {
+					if other.Type == req.UseType {
+						return nil, bcode.ErrTraitAlreadyExist
+					}
+				}
+				newType = req.UseType
+			}
+			updatedTrait := model.ApplicationTrait{CreateTime: trait.CreateTime, UpdateTime: time.Now(), Properties: properties, Type: newType, Alias: req.Alias, Description: req.Description}
 			comp.Traits[i] = updatedTrait
 			if err := c.Store.Put(ctx, &comp); err != nil {
 				return nil, err
 			}
-			return &apisv1.ApplicationTrait{Type: trait.Type, Properties: properties,
+			return &apisv1.ApplicationTrait{Type: updatedTrait.Type, Properties: properties,
 				Alias: updatedTrait.Alias, Description: updatedTrait.Description, CreateTime: updatedTrait.CreateTime, UpdateTime: updatedTrait.UpdateTime}, nil
 		}
 	}
@@ -2146,7 +2246,7 @@ func (c *applicationServiceImpl) RollbackWithRevision(ctx context.Context, appli
 			if err := c.Store.Put(ctx, &revision); err != nil {
 				return nil, err
 			}
-			_, appCR, err := appUtil.RollbackApplicationWithRevision(context.WithValue(ctx, &appUtil.RevisionContextKey, utils.WithProject(ctx, "")), c.KubeClient, appCR.Name, appCR.Namespace, revision.RevisionCRName, publishVersion)
+			_, appCR, err := appUtil.RollbackApplicationWithRevision(context.WithValue(ctx, &appUtil.RevisionContextKey, utils.AsVelaUXAdmin(ctx)), c.KubeClient, appCR.Name, appCR.Namespace, revision.RevisionCRName, publishVersion)
 			if err != nil {
 				switch {
 				case errors.Is(err, appUtil.ErrNotMatchRevision):
@@ -2174,6 +2274,7 @@ func (c *applicationServiceImpl) RollbackWithRevision(ctx context.Context, appli
 		oam.SetPublishVersion(rollBackApp, publishVersion)
 		if appCR != nil {
 			rollBackApp.ResourceVersion = appCR.ResourceVersion
+			keepLiveReconciliation(rollBackApp, appCR)
 		} else {
 			rollBackApp.ResourceVersion = ""
 		}
@@ -2227,7 +2328,7 @@ func dryRunApplication(ctx context.Context, c commonutil.Args, app *v1beta1.Appl
 	}
 	dryRunOpt := dryrun.NewDryRunOption(newClient, config, objects, true)
 	dryRunOpt.GenerateAppFile = func(ctx context.Context, app *v1beta1.Application) (*appfile.Appfile, error) {
-		generateCtx := utils.WithProject(ctx, "")
+		generateCtx := utils.AsVelaUXAdmin(ctx)
 		return dryRunOpt.Parser.GenerateAppFileFromApp(generateCtx, app)
 	}
 	comps, policies, err := dryRunOpt.ExecuteDryRun(ctx, app)
@@ -2440,9 +2541,13 @@ func matchesQuery(app *model.Application, query string) bool {
 	return false
 }
 
-// definitionName is the definition a type names, without the version it may
-// be pinned to: webapp@v1.1.0 is a webapp.
+// definitionName is the definition object a type names, without the version it
+// may be pinned to: webapp@v1.1.0 is a webapp, and a crate's
+// kserve/v1alpha1/inference-service is kserve-v1alpha1-inference-service.
 func definitionName(typeName string) string {
+	if t, ok := utils.ParseDefinitionType(typeName); ok {
+		return t.Object
+	}
 	name, _, _ := strings.Cut(typeName, "@")
 	return name
 }

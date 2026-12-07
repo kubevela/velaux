@@ -76,8 +76,15 @@ func (m *mongodb) Add(ctx context.Context, entity datastore.Entity) error {
 		return datastore.ErrEntityInvalid
 	}
 	model[PrimaryKey] = entity.PrimaryKey()
+	// _id is the primary key too, so of adds of one key at once, MongoDB lets
+	// one in. Records added before carry a generated _id, and the Get above
+	// finds those.
+	model["_id"] = entity.PrimaryKey()
 	collection := m.client.Database(m.database).Collection(entity.TableName())
 	_, err = collection.InsertOne(ctx, model)
+	if mongo.IsDuplicateKeyError(err) {
+		return datastore.ErrRecordExist
+	}
 	if err != nil {
 		return datastore.NewDBError(err)
 	}

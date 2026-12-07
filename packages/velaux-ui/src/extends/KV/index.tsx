@@ -251,9 +251,14 @@ class KV extends Component<Props, State> {
             </Row>
           );
         })}
-        <div className="mb-20 flexright">
-          <Button disabled={this.props.disabled} size="small" type="secondary" onClick={this.addItem.bind(this)}>
-            Add
+        <div className="add-btn-container">
+          <Button
+            className="ui-schema-add"
+            disabled={this.props.disabled}
+            size="small"
+            onClick={this.addItem.bind(this)}
+          >
+            {i18n.t('Add')}
           </Button>
         </div>
       </div>

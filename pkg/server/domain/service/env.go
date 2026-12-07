@@ -82,7 +82,7 @@ func (p *envServiceImpl) DeleteEnv(ctx context.Context, envName string) error {
 		return err
 	}
 	// reset the labels
-	err := util.UpdateNamespace(ctx, p.KubeClient, env.Namespace, util.MergeOverrideLabels(map[string]string{
+	err := util.UpdateNamespace(utils.AsVelaUXAdmin(ctx), p.KubeClient, env.Namespace, util.MergeOverrideLabels(map[string]string{
 		oam.LabelNamespaceOfEnvName:         "",
 		oam.LabelControlPlaneNamespaceUsage: "",
 	}))
@@ -229,7 +229,7 @@ func (p *envServiceImpl) UpdateEnv(ctx context.Context, name string, req apisv1.
 	}
 
 	// Updating the role and role binding can't use the login user permissions.
-	updateRoleCtx := utils.WithProject(ctx, "")
+	updateRoleCtx := utils.AsVelaUXAdmin(ctx)
 	if err := managePrivilegesForEnvironment(updateRoleCtx, p.KubeClient, env, false); err != nil {
 		return nil, err
 	}
@@ -295,7 +295,7 @@ func (p *envServiceImpl) CreateEnv(ctx context.Context, req apisv1.CreateEnvRequ
 	}
 
 	// Creating the namespace can't use the login user permissions.
-	createNamespaceCtx := utils.WithProject(ctx, "")
+	createNamespaceCtx := utils.AsVelaUXAdmin(ctx)
 	err = repository.CreateEnv(createNamespaceCtx, p.KubeClient, p.Store, newEnv)
 	if err != nil {
 		return nil, err
@@ -414,6 +414,7 @@ func convertEnvModel2Base(env *model.Env, targets []*model.Target) *apisv1.Env {
 
 // managePrivilegesForEnvironment grant or revoke privileges for environment
 func managePrivilegesForEnvironment(ctx context.Context, cli client.Client, env *model.Env, revoke bool) error {
+	ctx = utils.AsVelaUXAdmin(ctx)
 	p := &auth.ApplicationPrivilege{Cluster: types.ClusterLocalName, Namespace: env.Namespace}
 	identity := &auth.Identity{Groups: []string{utils.KubeVelaProjectGroupPrefix + env.Project}}
 	writer := &bytes.Buffer{}
@@ -456,7 +457,7 @@ func (p *envServiceImpl) defaultEnvNamespace(ctx context.Context, projectName, e
 		return envName, nil
 	}
 	ns := &corev1.Namespace{}
-	err = p.KubeClient.Get(utils.WithProject(ctx, ""), client.ObjectKey{Name: namespace}, ns)
+	err = p.KubeClient.Get(utils.AsVelaUXAdmin(ctx), client.ObjectKey{Name: namespace}, ns)
 	if err != nil && !apierror.IsNotFound(err) {
 		return "", err
 	}

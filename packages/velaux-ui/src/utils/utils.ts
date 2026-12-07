@@ -1,12 +1,17 @@
 import _ from 'lodash';
+import { pickerOption } from './requiresAddon';
+import type { PickerOption } from './requiresAddon';
 import { isUsable } from './restrictions';
 
 import type { ComponentDefinitionsBase, Endpoint } from '@velaux/data';
 
 type SelectGroupType = Array<{
   label: string;
-  children: Array<{ label: string; value: string }>;
+  children: PickerOption[];
 }>;
+
+// PickerAddons are the enabled addons, and how a picker says one is needed.
+export type PickerAddons = { enabled?: string[]; reason: (addon: string) => string };
 
 // code from https://github.com/kubernetes-client/javascript/blob/master/src/util.ts#L17
 export function findSuffix(quantity: string): string {
@@ -66,9 +71,24 @@ export function quantityToScalar(quantity: string): number | bigint {
   }
 }
 
+// definitionOption is a definition as a picker offers it, by type, with the
+// current line of a crate's definition installed in several lines marked, and
+// one whose addon is not enabled offered disabled.
+export function definitionOption(
+  item: { name: string; type?: string; currentLine?: boolean; requiresAddon?: string },
+  current = 'current',
+  addons?: PickerAddons
+) {
+  return pickerOption(item, addons?.enabled, addons?.reason || ((a) => a), current);
+}
+
 // transComponentDefinitions groups component types for a picker, leaving out
 // those the application's namespaces may not use, and any group left empty.
-export function transComponentDefinitions(componentDefinitions: ComponentDefinitionsBase[]) {
+export function transComponentDefinitions(
+  componentDefinitions: ComponentDefinitionsBase[],
+  current?: string,
+  addons?: PickerAddons
+) {
   const defaultCoreDataSource = ['k8s-objects', 'task', 'webservice', 'worker'];
   const cloud: SelectGroupType = [
     {
@@ -88,13 +108,14 @@ export function transComponentDefinitions(componentDefinitions: ComponentDefinit
       children: [],
     },
   ];
-  (componentDefinitions || []).filter(isUsable).map((item: { name: string; workloadType?: string }) => {
+  (componentDefinitions || []).filter(isUsable).map((item) => {
+    const option = definitionOption(item, current, addons);
     if (item.workloadType === 'configurations.terraform.core.oam.dev') {
-      cloud[0].children.push({ label: item.name, value: item.name });
+      cloud[0].children.push(option);
     } else if (defaultCoreDataSource.includes(item.name)) {
-      core[0].children.push({ label: item.name, value: item.name });
+      core[0].children.push(option);
     } else {
-      custom[0].children.push({ label: item.name, value: item.name });
+      custom[0].children.push(option);
     }
   });
   return [...core, ...custom, ...cloud].filter((group) => group.children.length > 0);

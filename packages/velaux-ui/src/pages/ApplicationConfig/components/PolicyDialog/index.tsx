@@ -1,4 +1,7 @@
 import { Card, Form, Grid, Message, Button, Select, Input, Field, Loading } from '@alifd/next';
+import { enabledAddonNames } from '../../../../utils/enabledAddons';
+import { pickerAddons } from '../../../../components/RequiresAddon';
+import { pickerOption } from '../../../../utils/requiresAddon';
 import React from 'react';
 import {
   AiOutlineFileDone,
@@ -13,6 +16,7 @@ import { createPolicy, updatePolicy } from '../../../../api/application';
 import { detailPolicyDefinition, getPolicyDefinitions } from '../../../../api/definitions';
 import { VersionSelect } from '../../../../components/VersionSelect';
 import { joinType, splitType } from '../../../../utils/definitionVersion';
+import { typeShortName } from '../../../../utils/definitionType';
 import { AwaitingType } from '../../../../components/AwaitingType';
 import ModalWithFooter from '../../../../components/ModalWithFooter';
 import { If } from '../../../../components/If';
@@ -36,6 +40,7 @@ import classNames from 'classnames';
 import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
 import DefinitionPropertiesForm from '../../../../components/DefinitionPropertiesForm';
+import { RedirectedNotice } from '../../../../components/RedirectedNotice';
 import { propertiesRule } from '../../../../utils/definitionPlugin';
 
 import { connect } from 'dva';
@@ -65,6 +70,8 @@ type PolicyItem = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   // propertiesValid is whether the properties form can be saved as it stands.
   propertiesValid?: boolean;
   items: PolicyItem[];
@@ -74,6 +81,8 @@ type State = {
   definitionDetailLoading: boolean;
   definitions?: DefinitionBase[];
   propertiesMode: 'native' | 'code';
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 
 @connect()
@@ -173,6 +182,7 @@ class PolicyDialog extends React.Component<Props, State> {
   }
 
   componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
     this.setUISchemaContext();
     const { policy } = this.props;
     if (policy) {
@@ -207,8 +217,8 @@ class PolicyDialog extends React.Component<Props, State> {
     this.removeProperties(() => {
       this.field.setValue('policyVersion', undefined);
       this.loadPolicyDefinitionDetail(value);
-      this.field.setValue('name', value);
-      this.field.setValue('alias', value);
+      this.field.setValue('name', typeShortName(value));
+      this.field.setValue('alias', typeShortName(value));
     });
   };
 
@@ -279,6 +289,10 @@ class PolicyDialog extends React.Component<Props, State> {
   };
 
   onSubmitCreate = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmitCreate);
+      return;
+    }
     const { selectedPolicyItem } = this.state;
     if (!selectedPolicyItem) {
       return;
@@ -336,6 +350,10 @@ class PolicyDialog extends React.Component<Props, State> {
   };
 
   onSubmitUpdate = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmitUpdate);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -437,14 +455,11 @@ class PolicyDialog extends React.Component<Props, State> {
   };
 
   buildPolicyTypeOptions = () => {
-    const { definitions } = this.state;
-    const options: { label: string; value: string }[] = [];
-    definitions?.filter(isUsable).map((definition) => {
-      if (definition.name != 'override' && definition.name != 'topology') {
-        options.push({ label: definition.name, value: definition.name });
-      }
-    });
-    return options;
+    const { definitions, enabledAddons } = this.state;
+    const addons = pickerAddons(enabledAddons);
+    return (definitions || [])
+      .filter((definition) => isUsable(definition) && definition.name != 'override' && definition.name != 'topology')
+      .map((definition) => pickerOption(definition, addons.enabled, addons.reason, i18n.t('current')));
   };
 
   getEnvNameFromWorkflow = (workflowName: string) => {
@@ -533,6 +548,7 @@ class PolicyDialog extends React.Component<Props, State> {
                           ],
                         })}
                         hasClear
+                        showSearch
                         disabled={policy != undefined}
                         locale={locale().Select}
                         dataSource={this.buildPolicyTypeOptions()}
@@ -714,8 +730,10 @@ class PolicyDialog extends React.Component<Props, State> {
                   </Button>
                 }
               >
+                <RedirectedNotice detail={policyDefinitionDetail} />
                 <Form.Item required={true}>
                   <DefinitionPropertiesForm
+                    submitted={this.state.submitted}
                     context={{ project: this.props.project, appName: this.props.appName }}
                     key={policyDefinitionDetail?.name}
                     {...init('properties', {

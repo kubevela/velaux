@@ -51,10 +51,10 @@ type VelaQLService interface {
 
 type velaQLServiceImpl struct {
 	Store datastore.DataStore `inject:"datastore"`
-	// ServerKubeClient is VelaUX's own client. A request whose context carries a
-	// user goes as that user, so a project's queries read as the project.
-	ServerKubeClient client.Client `inject:"serverKubeClient"`
-	KubeConfig       *rest.Config  `inject:"kubeConfig"`
+	// KubeClient acts as the user the context carries, and as VelaUX when it
+	// carries none, so a project's queries read as the project.
+	KubeClient client.Client `inject:"impersonatingKubeClient"`
+	KubeConfig *rest.Config  `inject:"kubeConfig"`
 }
 
 // NewVelaQLService new velaQL service
@@ -65,7 +65,7 @@ func NewVelaQLService() VelaQLService {
 // QueryView runs a view. With a project, it reads as the signed-in user in that
 // project, through query.Guard, and a view in the project's namespace wins over
 // a global one of its name. Without one, which only admins may ask for, it
-// reads as VelaUX. Either way the view only reads.
+// reads as the admin. Either way the view only reads.
 func (v *velaQLServiceImpl) QueryView(ctx context.Context, velaQL, project string) (*apis.VelaQLViewResponse, error) {
 	q, err := velaql.ParseVelaQL(velaQL)
 	if err != nil {
@@ -74,9 +74,8 @@ func (v *velaQLServiceImpl) QueryView(ctx context.Context, velaQL, project strin
 	name, _ := utils.UsernameFrom(ctx)
 	klog.Infof("velaql: user %q, project %q, view %s, parameters %v", name, project, q.View, q.Parameter)
 
-	cli := v.ServerKubeClient
+	cli := v.KubeClient
 	viewNamespace := ""
-	ctx = request.WithUser(ctx, nil)
 	if project != "" {
 		namespaces, err := v.projectNamespaces(ctx, project)
 		if err != nil {
@@ -86,7 +85,7 @@ func (v *velaQLServiceImpl) QueryView(ctx context.Context, velaQL, project strin
 			name = user.Anonymous
 		}
 		ctx = request.WithUser(ctx, &user.DefaultInfo{Name: name, Groups: []string{utils.KubeVelaProjectGroupPrefix + project, auth.KubeVelaClientGroup}})
-		cli = query.Guard(v.ServerKubeClient, namespaces)
+		cli = query.Guard(v.KubeClient, namespaces)
 		viewNamespace = namespaces[0]
 	}
 	view, err := v.loadView(ctx, viewNamespace, q.View)
@@ -149,7 +148,7 @@ func (v *velaQLServiceImpl) projectNamespaces(ctx context.Context, project strin
 func (v *velaQLServiceImpl) loadView(ctx context.Context, namespace, name string) (string, error) {
 	cm := &corev1.ConfigMap{}
 	if namespace != "" {
-		err := v.ServerKubeClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm)
+		err := v.KubeClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, cm)
 		if err == nil && cm.Data["template"] != "" {
 			return cm.Data["template"], nil
 		}
@@ -157,7 +156,7 @@ func (v *velaQLServiceImpl) loadView(ctx context.Context, namespace, name string
 			return "", err
 		}
 	}
-	err := v.ServerKubeClient.Get(request.WithUser(ctx, nil), client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: name}, cm)
+	err := v.KubeClient.Get(request.WithUser(ctx, nil), client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: name}, cm)
 	if apierrors.IsNotFound(err) || (err == nil && cm.Data["template"] == "") {
 		return "", bcode.ErrViewNotFound
 	}

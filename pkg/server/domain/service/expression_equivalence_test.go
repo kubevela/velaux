@@ -43,6 +43,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
+	featuregatetesting "k8s.io/component-base/featuregate/testing"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
@@ -410,7 +411,7 @@ func eqCases() []eqCase {
 		shipped("component of the shipped daemon", "daemon", "$(component.shipped.output.kind)", true),
 		shipped("component of the shipped daemon, field it writes", "daemon", "$(component.shipped.output.spec.selector)", true),
 		shipped("component of the shipped addon", "addon", "$(component.shipped.output.kind)", false),
-		shipped("component of the shipped module", "module", "$(component.shipped.output.kind)", false),
+		shipped("component of the shipped crate", "crate", "$(component.shipped.output.kind)", false),
 		{name: "component reads itself", value: "$(component.reader.output.data.t)", spec: reader(r("text")), path: pText, req: compText, refuse: true},
 		{name: "component unknown", value: "$(component.nope.output.data.t)", spec: reader(r("text")), path: pText, req: compText, refuse: true},
 
@@ -595,7 +596,7 @@ func shippedComponent(t *testing.T, name string) client.Object {
 }
 
 func TestExpressionEquivalence(t *testing.T) {
-	require.NoError(t, utilfeature.DefaultMutableFeatureGate.SetFromMap(map[string]bool{string(features.EnableCelExpressions): true}))
+	featuregatetesting.SetFeatureGateDuringTest(t, utilfeature.DefaultFeatureGate, features.EnableCelExpressions, true)
 	for _, tc := range eqCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			expr := tc.value
@@ -629,7 +630,7 @@ func TestExpressionEquivalence(t *testing.T) {
 			assert.Empty(t, elsewhere, "admission reports nothing about other fields")
 
 			// VelaUX.
-			svc := &expressionServiceImpl{enabled: true, KubeClient: cli, EnvBindingService: oneEnv{namespace: eqNS, name: "shop"}}
+			svc := &expressionServiceImpl{enabled: true, KubeClient: cli, ServerKubeClient: cli, EnvBindingService: oneEnv{namespace: eqNS, name: "shop"}}
 			uxApp := &model.Application{Name: "shop", Annotations: annotations, Sources: spec.Sources}
 			req := tc.req
 			req.Value = expr

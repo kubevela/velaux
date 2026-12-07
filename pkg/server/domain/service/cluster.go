@@ -70,10 +70,12 @@ type ClusterService interface {
 }
 
 type clusterServiceImpl struct {
-	Store      datastore.DataStore `inject:"datastore"`
-	K8sClient  client.Client       `inject:"kubeClient"`
-	KubeConfig *rest.Config        `inject:"kubeConfig"`
-	caches     *utils2.MemoryCacheStore
+	Store     datastore.DataStore `inject:"datastore"`
+	K8sClient client.Client       `inject:"kubeClient"`
+	// ServerKubeClient acts as VelaUX, for the binding a newly joined cluster needs before any user can act on it.
+	ServerKubeClient client.Client `inject:"serverKubeClient"`
+	KubeConfig       *rest.Config  `inject:"kubeConfig"`
+	caches           *utils2.MemoryCacheStore
 }
 
 // NewClusterService new cluster service
@@ -83,7 +85,10 @@ func NewClusterService() ClusterService {
 }
 
 func (c *clusterServiceImpl) Init(ctx context.Context) error {
-	return c.preAddLocalCluster(ctx)
+	if err := c.preAddLocalCluster(ctx); err != nil {
+		return err
+	}
+	return c.grantUXOnEveryCluster(ctx)
 }
 
 func _getClusterFromDataStore(ctx context.Context, ds datastore.DataStore, clusterName string) (*model.Cluster, error) {
@@ -157,7 +162,7 @@ func (c *clusterServiceImpl) preAddLocalCluster(ctx context.Context) error {
 }
 
 func (c *clusterServiceImpl) ListKubeClusters(ctx context.Context, query string, page int, pageSize int) (*apis.ListClusterResponse, error) {
-	clusters, err := prismclusterv1alpha1.NewClusterClient(c.K8sClient).List(ctx)
+	clusters, err := prismclusterv1alpha1.NewClusterClient(c.K8sClient).List(utils2.AsVelaUXAdmin(ctx))
 	if err != nil {
 		return nil, errors.Wrapf(err, "failed to get clusters with ClusterClient")
 	}
@@ -266,6 +271,10 @@ func (c *clusterServiceImpl) createKubeCluster(ctx context.Context, req apis.Cre
 		if err != nil {
 			return nil, err
 		}
+		if err = grantUXOnCluster(ctx, c.ServerKubeClient, cluster.Name); err != nil {
+			c.rollbackJoinedKubeCluster(ctx, cluster)
+			return nil, errors.Wrapf(err, "failed to grant VelaUX access to cluster %s", cluster.Name)
+		}
 		c.setClusterStatusAndResourceInfo(ctx, cluster)
 		if err = c.Store.Add(ctx, cluster); err != nil {
 			c.rollbackJoinedKubeCluster(ctx, cluster)
@@ -292,7 +301,7 @@ func (c *clusterServiceImpl) GetKubeCluster(ctx context.Context, clusterName str
 		if !errors.Is(err, datastore.ErrRecordNotExist) {
 			return nil, errors.Wrapf(err, "failed to find cluster %s in data store", clusterName)
 		}
-		prismCluster, err := prismclusterv1alpha1.NewClusterClient(c.K8sClient).Get(ctx, clusterName)
+		prismCluster, err := prismclusterv1alpha1.NewClusterClient(c.K8sClient).Get(utils2.AsVelaUXAdmin(ctx), clusterName)
 		if err != nil {
 			if kerrors.IsNotFound(err) {
 				return nil, bcode.ErrClusterNotFoundInDataStore
@@ -343,6 +352,9 @@ func (c *clusterServiceImpl) ModifyKubeCluster(ctx context.Context, req apis.Cre
 		newCluster.APIServerURL, err = joinClusterByKubeConfigString(context.WithValue(ctx, multicluster.KubeConfigContext, c.KubeConfig), c.K8sClient, newCluster.Name, newCluster.KubeConfig)
 		if err != nil {
 			return nil, errors.Wrapf(err, "failed to join new cluster %s", newCluster.Name)
+		}
+		if err = grantUXOnCluster(ctx, c.ServerKubeClient, newCluster.Name); err != nil {
+			return nil, errors.Wrapf(err, "failed to grant VelaUX access to cluster %s", newCluster.Name)
 		}
 		c.setClusterStatusAndResourceInfo(ctx, newCluster)
 		rollbackTempCluster := func() {
@@ -421,7 +433,7 @@ func (c *clusterServiceImpl) CreateClusterNamespace(ctx context.Context, cluster
 		if !errors.Is(err, datastore.ErrRecordNotExist) {
 			return nil, errors.Wrapf(err, "failed to find cluster %s in data store", clusterName)
 		}
-		prismCluster, err := prismclusterv1alpha1.NewClusterClient(c.K8sClient).Get(ctx, clusterName)
+		prismCluster, err := prismclusterv1alpha1.NewClusterClient(c.K8sClient).Get(utils2.AsVelaUXAdmin(ctx), clusterName)
 		if err != nil {
 			if kerrors.IsNotFound(err) {
 				return nil, bcode.ErrClusterNotFoundInDataStore

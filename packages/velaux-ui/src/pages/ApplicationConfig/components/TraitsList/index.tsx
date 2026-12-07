@@ -53,7 +53,7 @@ class TraitsList extends Component<Props> {
                 changeTraitStats(true, item);
               }}
             >
-              {item.alias ? `${item.alias}(${item.type})` : item.type}
+              {item.alias ? `${item.alias} (${item.type})` : item.type}
             </div>
             <div className="traits-list-operation">
               <AiOutlineDelete

@@ -99,7 +99,8 @@ func ConvertComponentModelToBase(componentModel *model.ApplicationComponent) *ap
 		Alias:         componentModel.Alias,
 		Description:   componentModel.Description,
 		Labels:        componentModel.Labels,
-		ComponentType: componentModel.Type,
+		Type:          componentModel.Type,
+		ComponentType: componentModel.Type, //nolint:staticcheck // the UI still reads componentType from a component
 		Icon:          componentModel.Icon,
 		DependsOn:     componentModel.DependsOn,
 		Inputs:        componentModel.Inputs,

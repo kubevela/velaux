@@ -30,3 +30,6 @@ export const managePlugin = `/api/v1/manage/plugins`;
 export const packages = `/api/v1/packages`;
 export const defkit = `/api/v1/defkit`;
 export const groupMappings = `/api/v1/group_mappings`;
+export const serviceKeys = `/api/v1/service_keys`;
+export const scimSecrets = `/api/v1/scim_secrets`;
+export const scimSettings = `/api/v1/scim_settings`;

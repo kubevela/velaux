@@ -9,6 +9,7 @@ import SvgNotification from '../Icons/SvgNotification';
 import SvgSecret from '../Icons/SvgSecret';
 import SvgSvc from '../Icons/SvgSvc';
 import SvgTerraform from '../Icons/SvgTerraform';
+import { stepTypeInitials } from '../../utils/stepTypeName';
 
 // stepTypeIcon is the icon drawn for a step type, if it has its own.
 const stepTypeIcon = (type: string): React.ReactElement | undefined => {
@@ -67,13 +68,4 @@ const stepTypeIcon = (type: string): React.ReactElement | undefined => {
 // StepTypeTile is a step type's icon for picking it, or the initials of its
 // name where it has no icon of its own.
 export const StepTypeTile = (props: { type: string }) =>
-  stepTypeIcon(props.type) || (
-    <span className="step-type-initials">
-      {props.type
-        .split(/[-_0-9]/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((part) => part[0].toUpperCase())
-        .join('')}
-    </span>
-  );
+  stepTypeIcon(props.type) || <span className="step-type-initials">{stepTypeInitials(props.type)}</span>;

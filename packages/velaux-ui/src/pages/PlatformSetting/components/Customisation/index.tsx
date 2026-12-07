@@ -39,6 +39,8 @@ type State = {
   warnings: string[];
   // resourceVersion is the stored version the card read, sent with a save.
   resourceVersion?: string;
+  // configMap is the ConfigMap in vela-system the branding is kept in.
+  configMap: string;
 };
 
 const hex = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
@@ -54,7 +56,7 @@ const draftOf = (s: State): Draft => ({
 });
 
 // CustomisationCard edits how this VelaUX is branded: its logo, sidebar colours
-// and terminology, kept in the velaux-configuration ConfigMap. The page shows
+// and terminology, kept in the ConfigMap the server names. The page shows
 // the edits as they are made, and goes back to what is stored if they are
 // left unsaved.
 class CustomisationCard extends React.Component<{}, State> {
@@ -76,6 +78,7 @@ class CustomisationCard extends React.Component<{}, State> {
       loading: true,
       loadError: '',
       terminologyError: '',
+      configMap: '',
       warnings: [],
     };
   }
@@ -122,6 +125,7 @@ class CustomisationCard extends React.Component<{}, State> {
       terminologyError: c.terminologyError || '',
       warnings: c.warnings || [],
       resourceVersion: c.resourceVersion,
+      configMap: c.configMap || '',
     });
   };
 
@@ -216,6 +220,7 @@ class CustomisationCard extends React.Component<{}, State> {
       loadError,
       terminologyError,
       warnings,
+      configMap,
     } = this.state;
     const names = [...offeredTerms, ...Object.keys(terms).filter((t) => !offeredTerms.includes(t))];
     return (
@@ -225,7 +230,7 @@ class CustomisationCard extends React.Component<{}, State> {
           contentHeight="auto"
           locale={locale().Card}
           title={<Translation>Customisation</Translation>}
-          subTitle={<span>velaux-configuration</span>}
+          subTitle={<span>{configMap}</span>}
         >
           {loadError && (
             <Message type="error" className="customisation-message">

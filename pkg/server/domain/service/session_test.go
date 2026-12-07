@@ -69,7 +69,7 @@ var _ = Describe("Sessions", Ordered, func() {
 		Expect(userService.DisableUser(ctx, user())).Should(Succeed())
 		before := user().LastLoginTime
 		_, err := authService.Login(ctx, apisv1.LoginRequest{Username: name, Password: password})
-		Expect(err).Should(Equal(bcode.ErrUserAlreadyDisabled))
+		Expect(err).Should(Equal(bcode.ErrUserDisabled))
 		Expect(user().LastLoginTime).Should(Equal(before))
 	})
 

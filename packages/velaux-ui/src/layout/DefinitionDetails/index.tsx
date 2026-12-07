@@ -6,6 +6,7 @@ import { detailDefinition } from '../../api/definitions';
 import { PageHeader } from '../../components/PageHeader';
 import { PageTab, PageTabs } from '../../components/PageTabs';
 import { StatusBadge } from '../../components/StatusBadge';
+import { Translation } from '../../components/Translation';
 import { definitionPlaceFrom, definitionPlaceQuery } from '../../utils/definitionPlace';
 import type { DefinitionBase, DefinitionMenuType, LoginUserInfo } from '@velaux/data';
 
@@ -91,17 +92,21 @@ class DefinitionDetailsLayout extends Component<Props, State> {
     const { definition } = this.state;
     const where = definition?.scope || definitionPlaceFrom(this.props.location.search).where;
     const typeName = typeNames[definitionType] || _.upperFirst(definitionType);
+    // A crate's definition is shown by the type an Application names it with.
+    const shownName = definition?.type || definitionName;
     return (
       <Fragment>
         <PageHeader
-          breadcrumb={[
-            { to: `/definitions/${definitionType}/config`, title: 'Definitions' },
-            { title: definitionName },
-          ]}
-          title={definition?.alias || definitionName}
+          breadcrumb={[{ to: `/definitions/${definitionType}/config`, title: 'Definitions' }, { title: shownName }]}
+          title={definition?.alias || shownName}
           description={definition?.description}
         >
-          {definition?.alias && <span className="page-head-meta">{definitionName}</span>}
+          {definition?.alias && <span className="page-head-meta">{shownName}</span>}
+          {definition?.replaces && definition.replaces.length > 0 && (
+            <span className="page-head-meta">
+              <Translation>Replaces</Translation>: {definition.replaces.join(', ')}
+            </span>
+          )}
           {typeName && <StatusBadge tone="neutral" label={typeName} />}
           {where && (
             <StatusBadge

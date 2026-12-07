@@ -1,5 +1,6 @@
 import type { UIParam } from '@velaux/data';
 import { getDomain } from '../utils/common';
+import { crateReference, typeKey } from '../utils/definitionType';
 
 import { definition } from './productionLink';
 import { get, put } from './request';
@@ -35,8 +36,10 @@ export function getDefinitionsList(params: {
 }
 
 export function detailDefinition(params: { project: string; where?: DefinitionWhere; name: string; type: string }) {
-  const url = base + `${definition}/${params.name}`;
-  return get(url, { params: { type: params.type, ...inProject(params.project, params.where) } }).then((res) => res);
+  const url = base + `${definition}/${typeKey(params.name)}`;
+  return get(url, {
+    params: { type: params.type, reference: crateReference(params.name), ...inProject(params.project, params.where) },
+  }).then((res) => res);
 }
 
 export function updateDefinitionStatus(params: {
@@ -46,7 +49,7 @@ export function updateDefinitionStatus(params: {
   hiddenInUI: boolean;
   type: string;
 }) {
-  const url = base + `${definition}/${params.name}/status`;
+  const url = base + `${definition}/${typeKey(params.name)}/status`;
   const paramsData = {
     hiddenInUI: params.hiddenInUI,
     type: params.type,
@@ -61,7 +64,7 @@ export function updateUISchema(params: {
   definitionType: string;
   uiSchema: UIParam[] | undefined;
 }) {
-  const url = base + `${definition}/${params.name}/uischema`;
+  const url = base + `${definition}/${typeKey(params.name)}/uischema`;
   const paramsData = {
     type: params.definitionType,
     uiSchema: params.uiSchema,
@@ -79,10 +82,15 @@ export function getComponentDefinitions(project: string, namespaces?: string[]) 
 }
 
 export function detailComponentDefinition(params: { project: string; name: string; revision?: string }) {
-  const _url = `${base + definition}/${params.name}`;
-  return get(_url, { params: { type: 'component', revision: params.revision, ...inProject(params.project) } }).then(
-    (res) => res
-  );
+  const _url = `${base + definition}/${typeKey(params.name)}`;
+  return get(_url, {
+    params: {
+      type: 'component',
+      revision: params.revision,
+      reference: crateReference(params.name),
+      ...inProject(params.project),
+    },
+  }).then((res) => res);
 }
 
 export function getPolicyDefinitions(project: string, namespaces?: string[]) {
@@ -93,10 +101,15 @@ export function getPolicyDefinitions(project: string, namespaces?: string[]) {
 }
 
 export function detailPolicyDefinition(params: { project: string; name: string; revision?: string }) {
-  const _url = `${base + definition}/${params.name}`;
-  return get(_url, { params: { type: 'policy', revision: params.revision, ...inProject(params.project) } }).then(
-    (res) => res
-  );
+  const _url = `${base + definition}/${typeKey(params.name)}`;
+  return get(_url, {
+    params: {
+      type: 'policy',
+      revision: params.revision,
+      reference: crateReference(params.name),
+      ...inProject(params.project),
+    },
+  }).then((res) => res);
 }
 
 export function getSourceDefinitions(project: string, namespaces?: string[]) {
@@ -107,18 +120,23 @@ export function getSourceDefinitions(project: string, namespaces?: string[]) {
 }
 
 export function detailSourceDefinition(params: { project: string; name: string; revision?: string }) {
-  const _url = `${base + definition}/${params.name}`;
-  return get(_url, { params: { type: 'source', revision: params.revision, ...inProject(params.project) } }).then(
-    (res) => res
-  );
+  const _url = `${base + definition}/${typeKey(params.name)}`;
+  return get(_url, {
+    params: {
+      type: 'source',
+      revision: params.revision,
+      reference: crateReference(params.name),
+      ...inProject(params.project),
+    },
+  }).then((res) => res);
 }
 
-export function getTraitDefinitions(params: { project: string; appliedWorkload: string; namespaces?: string[] }) {
+export function getTraitDefinitions(params: { project: string; componentType: string; namespaces?: string[] }) {
   const _url = base + definition;
   return get(_url, {
     params: {
       type: 'trait',
-      appliedWorkload: params.appliedWorkload,
+      componentType: params.componentType,
       namespaces: params.namespaces?.join(','),
       ...inProject(params.project),
     },
@@ -131,13 +149,13 @@ export function getDefinitionUsage(params: {
   name: string;
   type: 'component' | 'trait';
 }) {
-  const _url = `${base + definition}/${params.name}/usage`;
+  const _url = `${base + definition}/${typeKey(params.name)}/usage`;
   return get(_url, { params: { type: params.type, ...inProject(params.project, params.where) } }).then((res) => res);
 }
 
 // getDefinitionCUE is a definition as CUE, as vela def get writes it.
 export function getDefinitionCUE(params: { project: string; where?: DefinitionWhere; name: string; type: string }) {
-  const _url = `${base + definition}/${params.name}/cue`;
+  const _url = `${base + definition}/${typeKey(params.name)}/cue`;
   return get(_url, { params: { type: params.type, ...inProject(params.project, params.where) } }).then((res) => res);
 }
 
@@ -150,17 +168,22 @@ export function getDefinitionDoc(params: {
   type: string;
   lang: string;
 }) {
-  const _url = `${base + definition}/${params.name}/doc`;
+  const _url = `${base + definition}/${typeKey(params.name)}/doc`;
   return get(_url, {
     params: { type: params.type, lang: params.lang, ...inProject(params.project, params.where) },
   }).then((res) => res);
 }
 
 export function detailTraitDefinition(params: { project: string; name: string; revision?: string }) {
-  const _url = `${base + definition}/${params.name}`;
-  return get(_url, { params: { type: 'trait', revision: params.revision, ...inProject(params.project) } }).then(
-    (res) => res
-  );
+  const _url = `${base + definition}/${typeKey(params.name)}`;
+  return get(_url, {
+    params: {
+      type: 'trait',
+      revision: params.revision,
+      reference: crateReference(params.name),
+      ...inProject(params.project),
+    },
+  }).then((res) => res);
 }
 
 // listDefinitionRevisions lists a definition's revisions, newest first.
@@ -170,6 +193,6 @@ export function listDefinitionRevisions(params: {
   name: string;
   type: string;
 }) {
-  const _url = `${base + definition}/${params.name}/revisions`;
+  const _url = `${base + definition}/${typeKey(params.name)}/revisions`;
   return get(_url, { params: { type: params.type, ...inProject(params.project, params.where) } }).then((res) => res);
 }

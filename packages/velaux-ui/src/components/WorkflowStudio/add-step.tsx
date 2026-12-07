@@ -1,10 +1,15 @@
 import { Balloon, Button, Card, Dialog, Field, Form, Grid, Input, Select, Step } from '@alifd/next';
+import { enabledAddonNames } from '../../utils/enabledAddons';
+import { RequiresAddonNote } from '../RequiresAddon';
+import { missingAddon } from '../../utils/requiresAddon';
 import _ from 'lodash';
 import React from 'react';
+import { AiOutlineSearch } from 'react-icons/ai';
 
 import i18n from '../../i18n';
 import type { DefinitionBase, ForEach, WorkflowMode, WorkflowStep, WorkflowStepBase } from '@velaux/data';
 import { checkName, showAlias } from '../../utils/common';
+import { matchesDefinition } from '../../utils/definitionSearch';
 import { locale } from '../../utils/locale';
 import { isUsable } from '../../utils/restrictions';
 import Item from '../Item';
@@ -16,6 +21,7 @@ import { LoopItems } from './loop-items';
 import StepForm from './step-form';
 import { conditionScope, stepScope } from './step-scope';
 import { StepTypeTile } from './step-icon';
+import { stepTypeName } from '../../utils/stepTypeName';
 
 import './index.less';
 import type { Rule } from '@alifd/next/lib/field';
@@ -132,10 +138,14 @@ type Props = {
 };
 type State = {
   selectType?: DefinitionBase;
+  // typeQuery is what was typed to find a step type.
+  typeQuery?: string;
   stage: number;
   details?: { name: string; alias?: string; description?: string };
   groupMode?: WorkflowMode;
   forEach: ForEach;
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 
 type Stage = 'type' | 'details' | 'items' | 'properties';
@@ -149,6 +159,10 @@ class AddStep extends React.Component<Props, State> {
   constructor(props: Props) {
     super(props);
     this.state = { stage: 0, forEach: { items: [] } };
+  }
+
+  componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
   }
 
   // usable are the types on offer: inside a group, no group.
@@ -171,7 +185,7 @@ class AddStep extends React.Component<Props, State> {
     const type = this.chosen();
     const { details, groupMode } = this.state;
     return {
-      type: type?.name || '',
+      type: type?.type || type?.name || '',
       name: details?.name || '',
       alias: details?.alias,
       description: details?.description,
@@ -227,27 +241,57 @@ class AddStep extends React.Component<Props, State> {
   };
 
   renderType = () => {
-    const categories = buildDefinitionCategory(this.usable());
-    const { selectType } = this.state;
-    return categories
-      .filter((c) => c.definitions.length > 0)
-      .map((category) => (
+    const { selectType, typeQuery = '' } = this.state;
+    const categories = buildDefinitionCategory(this.usable().filter((def) => matchesDefinition(def, typeQuery)));
+    const shown = categories.filter((c) => c.definitions.length > 0);
+    return [
+      <Input
+        key="type-search"
+        className="step-type-search"
+        autoFocus
+        hasClear
+        innerBefore={<AiOutlineSearch style={{ marginLeft: '8px' }} />}
+        placeholder={i18n.t('Search step types').toString()}
+        value={typeQuery}
+        onChange={(value: string) => this.setState({ typeQuery: value })}
+      />,
+      shown.length === 0 && (
+        <div key="type-none" className="step-type-none">
+          <Translation>No step type matches</Translation>
+        </div>
+      ),
+      ...shown.map((category) => (
         <Card title={category.title} contentHeight={'auto'} key={category.title} subTitle={category.description}>
           <div className="def-items">
             {category.definitions?.map((def) => {
+              // A type whose addon is not enabled is shown, greyed and not chosen.
+              const needs = missingAddon(def.requiresAddon, this.state.enabledAddons);
               const item = (
-                <div key={def.name} className={`def-item ${selectType?.name === def.name ? 'selected' : ''}`}>
+                <div
+                  key={def.name}
+                  className={`def-item ${selectType?.name === def.name ? 'selected' : ''} ${needs ? 'disabled' : ''}`}
+                >
                   <div
                     className="icon"
                     onClick={() => {
-                      this.setState({ selectType: def, stage: this.state.stage + 1 });
+                      if (!needs) {
+                        this.setState({ selectType: def, stage: this.state.stage + 1 });
+                      }
                     }}
                   >
-                    <StepTypeTile type={def.name} />
+                    <StepTypeTile type={stepTypeName(def)} />
                   </div>
-                  <div className="name">{showAlias(def.name, def.alias)}</div>
+                  <div className="name">{showAlias(stepTypeName(def), def.alias)}</div>
                 </div>
               );
+              if (needs) {
+                return (
+                  <Balloon key={def.name + 'balloon'} trigger={item}>
+                    {def.description && <div>{def.description}</div>}
+                    <RequiresAddonNote addon={needs} />
+                  </Balloon>
+                );
+              }
               if (def.description) {
                 return (
                   <Balloon key={def.name + 'balloon'} trigger={item}>
@@ -259,7 +303,8 @@ class AddStep extends React.Component<Props, State> {
             })}
           </div>
         </Card>
-      ));
+      )),
+    ];
   };
 
   renderDetails = () => {
@@ -277,7 +322,7 @@ class AddStep extends React.Component<Props, State> {
       <Form field={this.field}>
         <Row wrap>
           <Col span={24}>
-            <Item label={i18n.t('Type')} value={selectType && showAlias(selectType.name, selectType.alias)} />
+            <Item label={i18n.t('Type')} value={selectType && showAlias(stepTypeName(selectType), selectType.alias)} />
           </Col>
           <Col span={24}>
             <Item label={i18n.t('Type Description')} value={selectType?.description} />

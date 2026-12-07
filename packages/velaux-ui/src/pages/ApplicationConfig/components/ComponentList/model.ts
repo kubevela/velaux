@@ -78,7 +78,7 @@ export function dependsOnOptions(
   return components
     .filter((c) => c.name !== componentName && !dependents.has(c.name))
     .map((c) => {
-      const option: DependsOnOption = { label: c.alias ? `${c.alias}(${c.name})` : c.name, value: c.name };
+      const option: DependsOnOption = { label: c.alias ? `${c.alias} (${c.name})` : c.name, value: c.name };
       const read = reads.find((d) => d.name === c.name);
       return read ? { ...option, inferred: read.inferred } : option;
     });

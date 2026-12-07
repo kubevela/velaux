@@ -1,0 +1,52 @@
+{{- if include "velaux.portal" . }}
+{{- $secrets := list (include "velaux.dexConfigSecret" .) }}
+{{- if include "velaux.serveTLS" . }}{{ $secrets = append $secrets (include "velaux.tlsSecret" .) }}{{ end }}
+{{- if .Values.localHub }}{{ $secrets = append $secrets (include "velaux.localHubTokenSecret" .) }}{{ end }}
+{{- with .Values.initAdminSecret }}{{ $secrets = append $secrets . }}{{ end }}
+# A portal has no KubeVela to read: in vela-system it reads the dex config,
+# its group mappings and KubeVela's published gates, keeps its branding, and
+# holds the lease that picks the replica polling release watches.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubevela:ux:portal
+  namespace: vela-system
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+  # Its branding, made empty by the chart.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: [{{ include "velaux.brandingConfigMap" . | quote }}]
+    verbs: ["update"]
+  # Its Dex config, serving and local hub join Secrets, made empty by the
+  # chart; a create cannot be limited by name, and would let it mint a token
+  # for any ServiceAccount here. Nothing else in vela-system is read, as on a
+  # cluster shared with a hub that includes KubeVela's cluster credentials.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: {{ toJson $secrets }}
+    verbs: ["get", "update"]
+  # The lease picking the replica that polls release watches, made by the chart.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["apiserver-lock-release-watches"]
+    verbs: ["get", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubevela:ux:portal
+  namespace: vela-system
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubevela:ux:portal
+subjects:
+  {{- include "velaux.saSubject" . | nindent 2 }}
+{{- end }}

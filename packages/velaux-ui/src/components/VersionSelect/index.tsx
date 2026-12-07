@@ -7,6 +7,7 @@ import { momentDate } from '../../utils/common';
 import type { DefinitionRevision } from '../../utils/definitionVersion';
 import { isNamed, latestLabel, versionLabel } from '../../utils/definitionVersion';
 import { locale } from '../../utils/locale';
+import { crateLineOf } from '../../utils/definitionType';
 import { Translation } from '../Translation';
 import './index.less';
 
@@ -28,8 +29,8 @@ type Props = {
 const latest = '';
 
 // VersionSelect picks the version of a definition a type is pinned to. Pinning
-// is optional but recommended: a type that follows the latest changes when
-// the definition does.
+// is optional, and recommended outside a crate: a type that follows the latest
+// changes when the definition does.
 export const VersionSelect = (props: Props) => {
   const { definitionType, project, name, value, onChange, disabled } = props;
   const [revisions, setRevisions] = useState<DefinitionRevision[]>([]);
@@ -44,6 +45,8 @@ export const VersionSelect = (props: Props) => {
     });
   }, [project, name, definitionType]);
 
+  // A crate's line is its contract, so its types follow the line's latest.
+  const line = crateLineOf(name);
   const newest = revisions[0];
   const dates: Record<string, string> = {};
   revisions.forEach((r) => (dates[r.version] = momentDate(r.createTime)));
@@ -73,11 +76,16 @@ export const VersionSelect = (props: Props) => {
         onChange={(v: string) => onChange(v || undefined)}
         aria-label={i18n.t('Version').toString()}
       />
-      {name && !value && (
+      {name && !value && !line && (
         <div className="version-select-hint">
           <Translation>
             Pinning a version is recommended, so changes to the definition reach this only when you choose.
           </Translation>
+        </div>
+      )}
+      {line && !value && (
+        <div className="version-select-hint version-select-note">
+          {i18n.t("Follows the latest of its {{line}} line, whose changes keep to that line's contract.", { line })}
         </div>
       )}
     </div>

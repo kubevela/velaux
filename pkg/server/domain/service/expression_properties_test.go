@@ -44,7 +44,7 @@ func propertiesCheckService() *expressionServiceImpl {
 			"image":{"type":"object","properties":{"version":{"type":"integer"}}}}}`},
 	}
 	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(def, cm).Build()
-	return &expressionServiceImpl{enabled: true, KubeClient: cli, DefinitionService: &definitionServiceImpl{KubeClient: cli}}
+	return &expressionServiceImpl{enabled: true, KubeClient: cli, ServerKubeClient: cli, DefinitionService: &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}}
 }
 
 func TestCheckPropertiesRefusesAMistypedExpression(t *testing.T) {

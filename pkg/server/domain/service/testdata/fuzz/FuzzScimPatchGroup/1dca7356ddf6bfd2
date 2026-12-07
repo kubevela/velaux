@@ -1,0 +1,2 @@
+go test fuzz v1
+string("{\"OperAtions\":[{\"op\":\"Add\",\"pAth\":\"memBers\",\"vAlue\":[{}]}]}")

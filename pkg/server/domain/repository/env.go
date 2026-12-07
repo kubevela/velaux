@@ -29,6 +29,7 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
+	apiutils "github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
@@ -50,7 +51,7 @@ func CreateEnv(ctx context.Context, kubeClient client.Client, ds datastore.DataS
 	}
 
 	// Creating the namespace at first.
-	err = util.CreateOrUpdateNamespace(ctx, kubeClient, env.Namespace,
+	err = util.CreateOrUpdateNamespace(apiutils.AsVelaUXAdmin(ctx), kubeClient, env.Namespace,
 		util.MergeOverrideLabels(map[string]string{
 			oam.LabelControlPlaneNamespaceUsage: oam.VelaNamespaceUsageEnv,
 		}), util.MergeNoConflictLabels(map[string]string{

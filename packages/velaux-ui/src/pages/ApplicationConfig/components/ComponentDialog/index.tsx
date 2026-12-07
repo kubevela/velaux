@@ -1,4 +1,6 @@
 import { Grid, Field, Form, Message, Button, Input, Select, Card, Loading } from '@alifd/next';
+import { enabledAddonNames } from '../../../../utils/enabledAddons';
+import { pickerAddons } from '../../../../components/RequiresAddon';
 import { connect } from 'dva';
 import { Link } from 'dva/router';
 import _ from 'lodash';
@@ -14,6 +16,7 @@ import {
 import type { ExpressionContext } from '../../../../components/UISchema';
 import type { ExpressionEnv } from '../../../../extends/ExpressionEditor';
 import { detailComponentDefinition } from '../../../../api/definitions';
+import { RedirectedNotice } from '../../../../components/RedirectedNotice';
 import { VersionSelect } from '../../../../components/VersionSelect';
 import { joinType, splitType } from '../../../../utils/definitionVersion';
 import { AwaitingType } from '../../../../components/AwaitingType';
@@ -28,6 +31,7 @@ import type {
   ApplicationComponent,
   ApplicationComponentConfig,
   ApplicationComponentBase,
+  ComponentDependency,
 } from '@velaux/data';
 import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
@@ -36,7 +40,6 @@ import { transComponentDefinitions } from '../../../../utils/utils';
 import './index.less';
 import '../ComponentList/index.less';
 import { AiOutlineLink } from 'react-icons/ai';
-import type { ComponentDependency } from '@velaux/data';
 import type { DependencyItem } from '../../../../utils/dependencies';
 
 import { dependsOnOptions } from '../ComponentList/model';
@@ -67,6 +70,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   // propertiesValid is whether the properties form can be saved as it stands.
   propertiesValid?: boolean;
   expressionEnv?: ExpressionEnv;
@@ -76,6 +81,8 @@ type State = {
   editComponent?: ApplicationComponent;
   loading: boolean;
   propertiesMode: string;
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 
 @connect()
@@ -136,6 +143,7 @@ class ComponentDialog extends React.Component<Props, State> {
   };
 
   componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
     this.loadExpressionEnv();
     const { isEditComponent, dispatch, appName, project } = this.props;
     if (isEditComponent) {
@@ -198,6 +206,10 @@ class ComponentDialog extends React.Component<Props, State> {
   };
 
   onSubmitCreate = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmitCreate);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -314,7 +326,7 @@ class ComponentDialog extends React.Component<Props, State> {
       const { name = '', alias = '' } = editComponent;
       return (
         <div>
-          <span>{alias ? `${alias}(${name})` : name}</span>
+          <span>{alias ? `${alias} (${name})` : name}</span>
         </div>
       );
     } else {
@@ -346,6 +358,10 @@ class ComponentDialog extends React.Component<Props, State> {
   };
 
   onSubmitEditComponent = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmitEditComponent);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -427,7 +443,11 @@ class ComponentDialog extends React.Component<Props, State> {
                           },
                         ],
                       })}
-                      dataSource={transComponentDefinitions(componentDefinitions)}
+                      dataSource={transComponentDefinitions(
+                        componentDefinitions,
+                        i18n.t('current'),
+                        pickerAddons(this.state.enabledAddons)
+                      )}
                       onChange={(item: string) => {
                         this.removeProperties();
                         this.field.setValue('componentType', item);
@@ -593,9 +613,11 @@ class ComponentDialog extends React.Component<Props, State> {
                   : []
               }
             >
+              <RedirectedNotice detail={definitionDetail} />
               <Row>
                 <If condition={definitionDetail}>
                   <DefinitionPropertiesForm
+                    submitted={this.state.submitted}
                     context={{ project: this.props.project, appName: this.props.appName }}
                     {...init('properties', {
                       rules: [

@@ -105,7 +105,9 @@ func (m *Driver) Put(ctx context.Context, entity datastore.Entity) error {
 		return datastore.ErrTableNameEmpty
 	}
 	entity.SetUpdateTime(time.Now())
-	if dbPut := m.Client.WithContext(ctx).Model(entity).Updates(entity); dbPut.Error != nil {
+	// Every column but the create time is written, as the other stores write the
+	// whole record, so a field set back to false, zero or empty is stored too.
+	if dbPut := m.Client.WithContext(ctx).Model(entity).Select("*").Omit("CreateTime").Updates(entity); dbPut.Error != nil {
 		if errors.Is(dbPut.Error, gorm.ErrRecordNotFound) {
 			return datastore.ErrRecordNotExist
 		}

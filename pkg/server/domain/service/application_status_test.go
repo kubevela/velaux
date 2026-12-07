@@ -141,6 +141,24 @@ func TestApplicationStatusFromDerivesDependenciesFromTheDeployedSpec(t *testing.
 	})
 }
 
+func TestAppliedResourcesNameEachObjectAndItsCluster(t *testing.T) {
+	status, err := applicationStatusFrom(application(t, `{
+		"apiVersion": "core.oam.dev/v1beta1", "kind": "Application", "metadata": {"name": "shop"},
+		"status": {"appliedResources": [
+			{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": "shop", "name": "cart", "creator": "workflow"},
+			{"cluster": "eu", "apiVersion": "v1", "kind": "Service", "namespace": "shop", "name": "cart"}
+		]}
+	}`))
+	require.NoError(t, err)
+	got := appliedResourcesFrom(status)
+	want := []apisv1.AppliedResource{
+		{Cluster: "local", APIVersion: "apps/v1", Kind: "Deployment", Namespace: "shop", Name: "cart"},
+		{Cluster: "eu", APIVersion: "v1", Kind: "Service", Namespace: "shop", Name: "cart"},
+	}
+	require.Equal(t, want, got)
+	require.Equal(t, []apisv1.AppliedResource{}, appliedResourcesFrom(nil), "an env not deployed applies nothing, as an empty list")
+}
+
 // A spec changed since VelaUX last deployed it is never rolled out while the deploy's publishVersion stays.
 func TestApplicationStatusFromReportsChangesOutsideVelaUX(t *testing.T) {
 	for _, tc := range []struct {
@@ -158,4 +176,33 @@ func TestApplicationStatusFromReportsChangesOutsideVelaUX(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, tc.want, status.ChangedOutsideVelaUX, tc.name)
 	}
+}
+
+// The types KubeVela redirected are read from the Application's Redirected
+// condition, denied ones marked; without the condition there are none.
+func TestApplicationStatusFromReadsRedirects(t *testing.T) {
+	status, err := applicationStatusFrom(application(t, `{
+		"apiVersion": "core.oam.dev/v1beta1", "kind": "Application",
+		"metadata": {"name": "shop", "generation": 1},
+		"status": {
+			"status": "running", "observedGeneration": 1,
+			"conditions": [
+				{"type": "Ready", "status": "True", "reason": "Available", "lastTransitionTime": "2026-12-01T10:00:00Z"},
+				{"type": "Redirected", "status": "True", "reason": "TypeRedirected", "lastTransitionTime": "2026-12-01T10:00:00Z",
+				 "message": "component type \"webservice\" is redirected to \"webservice-v2\"; trait \"old-scaler\" is redirected to \"scaler\" (not permitted)"}
+			]
+		}}`))
+	require.NoError(t, err)
+	require.Equal(t, []apisv1.TypeRedirect{
+		{Kind: "ComponentDefinition", Type: "webservice", RedirectedTo: "webservice-v2"},
+		{Kind: "TraitDefinition", Type: "old-scaler", RedirectedTo: "scaler", Denied: true},
+	}, status.Redirects)
+
+	status, err = applicationStatusFrom(application(t, `{
+		"apiVersion": "core.oam.dev/v1beta1", "kind": "Application",
+		"metadata": {"name": "shop", "generation": 1},
+		"status": {"status": "running", "observedGeneration": 1,
+			"conditions": [{"type": "Ready", "status": "True", "reason": "Available", "lastTransitionTime": "2026-12-01T10:00:00Z"}]}}`))
+	require.NoError(t, err)
+	require.Empty(t, status.Redirects)
 }

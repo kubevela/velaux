@@ -6,6 +6,10 @@ type ForEachLike = { items?: unknown; from?: string; key?: string[]; mode?: stri
 
 type LoopStep = { name: string; forEach?: ForEachLike; subSteps?: Array<{ name: string }> };
 
+// canAddLoop is whether a loop can be added in group: only a top-level step
+// repeats, and only where the controller runs loops.
+export const canAddLoop = (group: string | undefined, loops: boolean) => !group && loops;
+
 // defaultMaxItems is the controller's --max-for-each-items unless the cluster
 // sets its own.
 const defaultMaxItems = 50;

@@ -217,6 +217,7 @@ func (c *user) updateUser(req *restful.Request, res *restful.Response) {
 		bcode.ReturnError(req, res, err)
 		return
 	}
+	forgetAccountLimit(user.Name)
 	if err := res.WriteEntity(resp); err != nil {
 		bcode.ReturnError(req, res, err)
 		return

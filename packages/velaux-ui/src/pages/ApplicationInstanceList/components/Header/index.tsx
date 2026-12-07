@@ -34,6 +34,7 @@ import { locale } from '../../../../utils/locale';
 import { getLink } from '../../../../utils/utils';
 import { checkPermission } from '../../../../utils/permission';
 import { LoginUserInfo } from '@velaux/data';
+import { endpointQueryKey } from './endpoints';
 
 export type GatewayIP = {
   ip: string;
@@ -93,12 +94,14 @@ class Header extends Component<Props, State> {
     this.loadApplicationEndpoints();
   }
 
-  shouldComponentUpdate(nextProps: Props) {
-    if (nextProps.appName + nextProps.envName != this.props.appName + this.props.envName) {
-      this.compareCurrentWithCluster(this.props.appName, nextProps.envName);
+  componentDidUpdate(prevProps: Props) {
+    if (prevProps.appName + prevProps.envName != this.props.appName + this.props.envName) {
+      this.compareCurrentWithCluster(this.props.appName, this.props.envName);
+    }
+    const key = endpointQueryKey(this.props.applicationDetail, this.props.envbinding, this.props.envName);
+    if (key && key !== endpointQueryKey(prevProps.applicationDetail, prevProps.envbinding, prevProps.envName)) {
       this.loadApplicationEndpoints();
     }
-    return true;
   }
 
   getTarget = () => {

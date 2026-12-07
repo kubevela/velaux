@@ -1,4 +1,7 @@
 import { Card, Field, Form, Grid, Input, Loading, Message, Select, Button, Table } from '@alifd/next';
+import { enabledAddonNames } from '../../../../utils/enabledAddons';
+import { requiresAddonReason } from '../../../../components/RequiresAddon';
+import { pickerOption } from '../../../../utils/requiresAddon';
 import React from 'react';
 import { connect } from 'dva';
 
@@ -12,6 +15,7 @@ import { If } from '../../../../components/If';
 import Permission from '../../../../components/Permission';
 import { Translation } from '../../../../components/Translation';
 import DefinitionPropertiesForm from '../../../../components/DefinitionPropertiesForm';
+import { RedirectedNotice } from '../../../../components/RedirectedNotice';
 import { propertiesRule } from '../../../../utils/definitionPlugin';
 import type { ExpressionContext } from '../../../../components/UISchema';
 import type { ExpressionEnv } from '../../../../extends/ExpressionEditor';
@@ -53,6 +57,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   // propertiesValid is whether the properties form can be saved as it stands.
   propertiesValid?: boolean;
   definitions: DefinitionBase[];
@@ -60,6 +66,8 @@ type State = {
   loading: boolean;
   saving: boolean;
   expressionEnv?: ExpressionEnv;
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 
 @connect()
@@ -115,6 +123,7 @@ class SourceDialog extends React.Component<Props, State> {
   };
 
   componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
     const { dispatch, appName, project, source } = this.props;
     if (dispatch) {
       dispatch({ type: 'uischema/setAppName', payload: appName });
@@ -182,6 +191,10 @@ class SourceDialog extends React.Component<Props, State> {
   };
 
   onSubmit = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmit);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -255,7 +268,10 @@ class SourceDialog extends React.Component<Props, State> {
                       rules: [{ required: true, message: i18n.t('Please select the source type.').toString() }],
                     })}
                     locale={locale().Select}
-                    dataSource={definitions.map((d) => ({ label: d.name, value: d.name }))}
+                    showSearch
+                    dataSource={definitions.map((d) =>
+                      pickerOption(d, this.state.enabledAddons, requiresAddonReason, i18n.t('current'))
+                    )}
                   />
                 </Form.Item>
               </Col>
@@ -325,6 +341,7 @@ class SourceDialog extends React.Component<Props, State> {
           <AwaitingType ready={ready}>
             <Loading visible={loading} style={{ width: '100%' }}>
               <Card contentHeight="auto" style={{ marginTop: '8px' }} title={i18n.t('Source Properties').toString()}>
+                <RedirectedNotice detail={definition} />
                 <If condition={definition && (definition.uiSchema || []).length === 0}>
                   <Message type="notice">
                     <Translation>This source takes no parameters.</Translation>
@@ -333,6 +350,7 @@ class SourceDialog extends React.Component<Props, State> {
                 <If condition={definition && (definition.uiSchema || []).length > 0}>
                   <Form.Item required={true}>
                     <DefinitionPropertiesForm
+                      submitted={this.state.submitted}
                       context={{ project: this.props.project, appName: this.props.appName }}
                       key={definition?.name}
                       {...init('properties', {

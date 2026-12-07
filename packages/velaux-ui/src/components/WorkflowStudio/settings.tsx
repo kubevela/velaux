@@ -6,6 +6,7 @@ import type { ListSharedWorkflowsResponse, SharedWorkflow, SharedWorkflowScope, 
 import i18n from '../../i18n';
 import { locale } from '../../utils/locale';
 import { usableShared } from '../../utils/sharedWorkflows';
+import { controllerCapabilities } from '../../utils/useCapabilities';
 import DrawerWithFooter from '../Drawer';
 import { Translation } from '../Translation';
 
@@ -31,22 +32,25 @@ export const scopeLabel = (scope?: SharedWorkflowScope) =>
 // sharedOptions groups shared workflows as the picker shows them: the
 // project's, then global ones. One that cannot be used is offered but
 // disabled, saying why.
-const sharedOptions = (shared: SharedWorkflow[], projectUnavailable?: boolean) =>
+const sharedOptions = (shared: SharedWorkflow[], projectUnavailable?: boolean, globalSupported = true) =>
   (['project', 'global'] as SharedWorkflowScope[])
     .map((scope) => ({
       label: i18n.t(scopeLabel(scope)).toString(),
       children: shared
         .filter((s) => s.scope === scope)
         .map((s) => {
+          const usable = usableShared(s, projectUnavailable, globalSupported);
           const why = s.hidden
             ? i18n.t("hidden by the project's").toString()
-            : !usableShared(s, projectUnavailable)
+            : !globalSupported && s.scope === 'global'
+            ? i18n.t('needs KubeVela 1.12 or later').toString()
+            : !usable
             ? i18n.t('not reachable from this environment').toString()
             : '';
           return {
-            value: usableShared(s, projectUnavailable) ? s.name : `unusable:${s.scope}:${s.name}`,
+            value: usable ? s.name : `unusable:${s.scope}:${s.name}`,
             label: `${s.alias || s.name}${why ? ` (${why})` : ''}`,
-            disabled: !usableShared(s, projectUnavailable),
+            disabled: !usable,
           };
         }),
     }))
@@ -91,6 +95,8 @@ type State = {
   shared?: SharedWorkflow[];
   globalUnavailable?: boolean;
   projectUnavailable?: boolean;
+  // globalSupported is whether the controller runs global shared workflows.
+  globalSupported: boolean;
 };
 
 // WorkflowSettingsPanel edits a workflow's own fields. Apply hands them back to
@@ -100,11 +106,12 @@ export class WorkflowSettingsPanel extends React.Component<Props, State> {
 
   constructor(props: Props) {
     super(props);
-    this.state = { stepsFrom: props.settings.ref ? 'shared' : 'own' };
+    this.state = { stepsFrom: props.settings.ref ? 'shared' : 'own', globalSupported: true };
   }
 
   componentDidMount() {
     this.field.setValues(this.props.settings);
+    controllerCapabilities().then((caps) => this.setState({ globalSupported: caps.globalSharedWorkflows }));
     if (this.props.loadShared) {
       this.props.loadShared().then((res) =>
         this.setState({
@@ -120,7 +127,9 @@ export class WorkflowSettingsPanel extends React.Component<Props, State> {
   // global one of its name, as in KubeVela.
   chosen = () =>
     this.state.shared?.find(
-      (s) => s.name === this.field.getValue('ref') && usableShared(s, this.state.projectUnavailable)
+      (s) =>
+        s.name === this.field.getValue('ref') &&
+        usableShared(s, this.state.projectUnavailable, this.state.globalSupported)
     );
 
   apply = () => {
@@ -160,7 +169,7 @@ export class WorkflowSettingsPanel extends React.Component<Props, State> {
   render() {
     const { init } = this.field;
     const { settings, withDefault, loadShared, onClose } = this.props;
-    const { stepsFrom, shared, globalUnavailable, projectUnavailable } = this.state;
+    const { stepsFrom, shared, globalUnavailable, projectUnavailable, globalSupported } = this.state;
     const chosen = this.chosen();
     return (
       <DrawerWithFooter
@@ -244,7 +253,7 @@ export class WorkflowSettingsPanel extends React.Component<Props, State> {
               <Select
                 locale={locale().Select}
                 state={!shared ? 'loading' : undefined}
-                dataSource={sharedOptions(shared || [], projectUnavailable)}
+                dataSource={sharedOptions(shared || [], projectUnavailable, globalSupported)}
                 {...init('ref', {
                   rules: [{ required: true, message: i18n.t('Choose a shared workflow').toString() }],
                 })}

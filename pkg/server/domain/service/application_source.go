@@ -39,6 +39,15 @@ func (c *applicationServiceImpl) ListSources(_ context.Context, app *model.Appli
 	return sources
 }
 
+// DetailSource is one of the application's sources.
+func (c *applicationServiceImpl) DetailSource(_ context.Context, app *model.Application, name string) (*apisv1.SourceBase, error) {
+	i := sourceIndex(app, name)
+	if i < 0 {
+		return nil, bcode.ErrApplicationSourceNotExist
+	}
+	return sourceBase(app.Sources[i]), nil
+}
+
 // CreateSource appends a source to the application.
 func (c *applicationServiceImpl) CreateSource(ctx context.Context, app *model.Application, req apisv1.CreateSourceRequest) (*apisv1.SourceBase, error) {
 	if sourceIndex(app, req.Name) >= 0 {

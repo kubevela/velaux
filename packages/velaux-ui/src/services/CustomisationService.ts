@@ -3,7 +3,7 @@ import { applyTerminology } from '../utils/terminology';
 import { sidebarTheme } from '../utils/theme';
 
 // Customisation is how this VelaUX is branded, kept in the vela-system
-// velaux-configuration ConfigMap.
+// ConfigMap it names.
 export interface Customisation {
   // pageTitle is the browser tab's title.
   pageTitle?: string;
@@ -25,6 +25,8 @@ export interface Customisation {
   // resourceVersion is the stored version as read; a save that sends it is
   // refused if the customisation has changed since.
   resourceVersion?: string;
+  // configMap is the ConfigMap the branding is kept in; it is never stored.
+  configMap?: string;
 }
 
 type Listener = (c: Customisation) => void;

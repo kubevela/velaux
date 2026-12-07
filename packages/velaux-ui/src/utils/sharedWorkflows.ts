@@ -2,9 +2,11 @@ import type { SharedWorkflow } from '@velaux/data';
 
 // usableShared is whether a workflow of an environment can run the shared one:
 // not a global one hidden by the project's of its name, nor the project's where
-// the environment's Applications run outside the project's namespace.
-export const usableShared = (s: SharedWorkflow, projectUnavailable?: boolean) =>
-  !s.hidden && !(projectUnavailable && s.scope === 'project');
+// the environment's Applications run outside the project's namespace, nor a
+// global one where the controller looks for a workflowRef in the Application's
+// namespace alone.
+export const usableShared = (s: SharedWorkflow, projectUnavailable?: boolean, globalSupported = true) =>
+  !s.hidden && !(projectUnavailable && s.scope === 'project') && (globalSupported || s.scope !== 'global');
 
 export type SharedWhere = 'all' | 'project' | 'global';
 export type SharedUsage = 'all' | 'used' | 'unused';

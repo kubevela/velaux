@@ -6,6 +6,8 @@ import './index.less';
 import { If } from '../If';
 export interface Props {
   title: string;
+  // badge sits beside the title, such as a feature's Experimental mark.
+  badge?: React.ReactNode;
   subTitle?: string;
   extButtons?: [React.ReactNode];
   addButtonTitle?: string;
@@ -14,13 +16,14 @@ export interface Props {
 }
 
 export const ListTitle = function (props: Props) {
-  const { title, subTitle, extButtons, addButtonTitle, addButtonClick, buttonSize } = props;
+  const { title, badge, subTitle, extButtons, addButtonTitle, addButtonClick, buttonSize } = props;
 
   return (
     <div className="title-wrapper">
       <div>
         <span className="title font-size-20">
           <Translation>{title}</Translation>
+          {badge}
         </span>
 
         {subTitle && (

@@ -28,6 +28,7 @@ import { checkPermission } from '../../utils/permission';
 import { projectChanged } from '../../utils/currentProject';
 import type { DefinitionPlace } from '../../utils/definitionPlace';
 import { definitionPlaceQuery, definitionResource } from '../../utils/definitionPlace';
+import { lifecycleOf } from '../../utils/definitionLifecycle';
 
 type Props = {
   match: {
@@ -48,6 +49,35 @@ type State = {
   // usageOf is the definition whose quota usage is shown.
   usageOf?: DefinitionBase;
 };
+
+// lifecycleTag tags a deprecated or retired definition, with what admission does
+// with a new use of it on hover.
+function lifecycleTag(record: DefinitionBase) {
+  const l = lifecycleOf(record);
+  if (!l) {
+    return null;
+  }
+  const newUse = {
+    'refused-retired': i18n.t('No new use is admitted, and Applications using it stop reconciling.'),
+    refused: i18n.t('New uses are refused unless the Application sets the annotation {{annotation}}.', {
+      annotation: 'app.oam.dev/allow-deprecated',
+    }),
+    warned: i18n.t('New uses are admitted with a warning.'),
+  }[l.newUse];
+  const by = l.by ? i18n.t('Left out by {{by}}.', { by: l.by }) + ' ' : '';
+  return (
+    <Balloon.Tooltip
+      align="t"
+      trigger={
+        <Tag size="small" className={l.label === 'Retired' ? 'definition-retired' : 'definition-deprecated'}>
+          <Translation>{l.label}</Translation>
+        </Tag>
+      }
+    >
+      {by + newUse}
+    </Balloon.Tooltip>
+  );
+}
 
 @connect((store: any) => {
   return { ...store.definitions, ...store.user, currentProject: store.currentProject };
@@ -166,7 +196,7 @@ class Definitions extends Component<Props, State> {
   handleChangName = (value: string) => {
     const { list } = this.state;
     const newList: DefinitionBase[] = list.filter((item) => {
-      return item.name && item.name.search(value) != -1;
+      return [item.name, item.type].some((n) => n && n.search(value) != -1);
     });
     this.setState({
       searchValue: value,
@@ -193,7 +223,15 @@ class Definitions extends Component<Props, State> {
         cell: (v: string, i: number, record: DefinitionBase) => {
           return (
             <span className="definition-name">
-              <Link to={`/definitions/${definitionType}/${v}/doc${definitionPlaceQuery(this.place(record))}`}>{v}</Link>
+              <Link to={`/definitions/${definitionType}/${v}/doc${definitionPlaceQuery(this.place(record))}`}>
+                {record.type || v}
+              </Link>
+              {lifecycleTag(record)}
+              {record.currentLine && (
+                <Tag size="small" className="definition-current">
+                  <Translation>Current</Translation>
+                </Tag>
+              )}
               {record.abstract && (
                 <Tag size="small" className="definition-abstract">
                   <Translation>Abstract</Translation>

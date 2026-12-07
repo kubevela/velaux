@@ -35,8 +35,8 @@ export default {
       const pluginList = state.pluginList;
       // make a copy to newPluginList
       const newPluginList = pluginList.slice();
-      // merge payload to newPluginList
-      for (const plugin of payload) {
+      // merge payload to newPluginList; a VelaUX with no plugins sends none
+      for (const plugin of payload || []) {
         let idx = newPluginList.findIndex(p => p.id === plugin.id)
         if (idx === -1) {
           newPluginList.push(plugin);

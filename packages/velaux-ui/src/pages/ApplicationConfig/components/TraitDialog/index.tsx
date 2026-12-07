@@ -1,4 +1,6 @@
 import { Grid, Field, Form, Select, Message, Button, Input, Icon, Card, Loading } from '@alifd/next';
+import { enabledAddonNames } from '../../../../utils/enabledAddons';
+import { pickerAddons } from '../../../../components/RequiresAddon';
 import { connect } from 'dva';
 import { Link } from 'dva/router';
 import React from 'react';
@@ -16,13 +18,17 @@ import type { ExpressionEnv } from '../../../../extends/ExpressionEditor';
 import { detailTraitDefinition, getTraitDefinitions } from '../../../../api/definitions';
 import { VersionSelect } from '../../../../components/VersionSelect';
 import { joinType, splitType } from '../../../../utils/definitionVersion';
+import { typeShortName } from '../../../../utils/definitionType';
 import { AwaitingType } from '../../../../components/AwaitingType';
 import ModalWithFooter from '../../../../components/ModalWithFooter';
 import { If } from '../../../../components/If';
 import { Translation } from '../../../../components/Translation';
 import DefinitionPropertiesForm from '../../../../components/DefinitionPropertiesForm';
 import { propertiesRule } from '../../../../utils/definitionPlugin';
+import { formProperties } from '../../../../utils/formProperties';
+import { RedirectedNotice } from '../../../../components/RedirectedNotice';
 import i18n from '../../../../i18n';
+import { definitionOption } from '../../../../utils/utils';
 import type { ApplicationComponent, DefinitionDetail, Trait, DefinitionBase, EnvBinding } from '@velaux/data';
 import { deployNamespaces, isUsable } from '../../../../utils/restrictions';
 
@@ -49,6 +55,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   // propertiesValid is whether the properties form can be saved as it stands.
   propertiesValid?: boolean;
   expressionEnv?: ExpressionEnv;
@@ -59,6 +67,8 @@ type State = {
   podDisruptive?: any;
   component?: ApplicationComponent;
   propertiesMode: 'native' | 'code';
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 @connect()
 class TraitDialog extends React.Component<Props, State> {
@@ -118,6 +128,7 @@ class TraitDialog extends React.Component<Props, State> {
   };
 
   componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
     this.loadExpressionEnv();
     this.onGetComponentInfo(() => {
       this.onGetTraitDefinitions();
@@ -168,14 +179,14 @@ class TraitDialog extends React.Component<Props, State> {
     if (component?.definition) {
       getTraitDefinitions({
         project: this.props.project,
-        appliedWorkload: component?.definition.workload.type,
+        componentType: component.type,
         namespaces: deployNamespaces(this.props.envbinding),
       }).then((res: { definitions?: DefinitionBase[] }) => {
         if (res) {
           const podDisruptive: any = {};
           res.definitions?.map((def) => {
             if (def.trait?.podDisruptive) {
-              podDisruptive[def.name] = true;
+              podDisruptive[def.type || def.name] = true;
             }
           });
           this.setState({
@@ -192,6 +203,10 @@ class TraitDialog extends React.Component<Props, State> {
   };
 
   onSubmit = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmit);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -256,7 +271,8 @@ class TraitDialog extends React.Component<Props, State> {
 
   transTraitDefinitions() {
     const { traitDefinitions } = this.state;
-    return (traitDefinitions || []).filter(isUsable).map((item) => ({ label: item.name, value: item.name }));
+    const addons = pickerAddons(this.state.enabledAddons);
+    return (traitDefinitions || []).filter(isUsable).map((item) => definitionOption(item, i18n.t('current'), addons));
   }
 
   // onDetailsTraitDefinition loads a trait type's form, at the version it is
@@ -273,16 +289,13 @@ class TraitDialog extends React.Component<Props, State> {
       .catch(() => this.setState({ definitionLoading: false }));
   };
 
+  // setDefaultProperties fills the form once the type's schema arrives: an
+  // edited trait keeps its stored properties, a new one takes the defaults.
   setDefaultProperties = (definitionDetail: any) => {
-    const properties = definitionDetail.schema?.properties;
+    const stored = this.props.isEditTrait ? this.props.traitItem?.properties || {} : undefined;
+    const properties = formProperties(definitionDetail.schema, stored);
     if (properties) {
-      const defaultValues: Record<string, any> = {};
-      for (const key in properties) {
-        if (properties[key].default !== undefined) {
-          defaultValues[key] = properties[key].default;
-        }
-      }
-      this.field.setValues({ properties: defaultValues });
+      this.field.setValues({ properties });
     }
   };
 
@@ -294,7 +307,7 @@ class TraitDialog extends React.Component<Props, State> {
   };
 
   setAlias = (traitType: string) => {
-    let alias = traitType;
+    let alias = typeShortName(traitType);
     switch (traitType) {
       case 'scaler':
         alias = i18n.t('Manual Scaler');
@@ -401,6 +414,7 @@ class TraitDialog extends React.Component<Props, State> {
               >
                 <Select
                   className="select"
+                  showSearch
                   disabled={isEditTrait ? true : false}
                   placeholder={i18n.t('Please select').toString()}
                   {...init(`type`, {
@@ -494,9 +508,11 @@ class TraitDialog extends React.Component<Props, State> {
                   }
                 >
                   <Loading visible={definitionLoading}>
+                    <RedirectedNotice detail={definitionDetail} />
                     <If condition={definitionDetail}>
                       <FormItem required={true}>
                         <DefinitionPropertiesForm
+                          submitted={this.state.submitted}
                           context={{ project: this.props.project, appName: this.props.appName }}
                           key={traitType}
                           {...init('properties', {

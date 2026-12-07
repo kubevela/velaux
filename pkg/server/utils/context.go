@@ -26,6 +26,8 @@ const (
 	projectKey contextKey = iota
 	usernameKey
 	permissionKey
+	asVelaUXAdminKey
+	asUXDefaultGroupKey
 )
 
 // WithProject carries project in context

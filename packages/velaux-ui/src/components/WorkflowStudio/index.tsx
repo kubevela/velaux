@@ -14,10 +14,13 @@ import type { AddAt } from './graph';
 import { StudioGraph } from './graph';
 import StepForm from './step-form';
 import AddStep from './add-step';
+import { controllerCapabilities } from '../../utils/useCapabilities';
 import { setLoop } from './loop-edit';
 import { LoopEditor } from './loop-editor';
 import { conditionScope, stepScope } from './step-scope';
 
+import type { RedirectShown } from '../../utils/redirects';
+import { renamedSteps } from '../../utils/redirects';
 import './index.less';
 
 type Props = {
@@ -28,7 +31,14 @@ type Props = {
   // readOnly shows the steps without letting them be changed: they belong to
   // a shared workflow.
   readOnly?: boolean;
+  // loops is whether steps can be made to repeat; unset, it is whether the
+  // KubeVela controller runs loops, for a workflow an Application runs.
+  loops?: boolean;
   dispatch?: Dispatch<any>;
+  // stepRedirects is where KubeVela redirected a step type, and project the
+  // project whose definitions it links to; unset, steps show no redirects.
+  stepRedirects?: (type: string) => RedirectShown[];
+  project?: string;
   onChange: (steps: WorkflowStep[]) => void;
 };
 type State = {
@@ -40,6 +50,8 @@ type State = {
   showGroup?: string;
   // loopStep is the step whose loop is open.
   loopStep?: WorkflowStep;
+  // loops is whether the controller runs loops.
+  loops: boolean;
 };
 
 // withoutDependency drops a removed step from its siblings' dependsOn, so none
@@ -51,7 +63,13 @@ const withoutDependency = <T extends WorkflowStepBase>(steps: T[], name: string)
 class WorkflowStudio extends React.Component<Props, State> {
   constructor(props: Props) {
     super(props);
-    this.state = { steps: _.cloneDeep(props.steps || []) };
+    this.state = { steps: _.cloneDeep(props.steps || []), loops: true };
+  }
+
+  componentDidMount() {
+    if (this.props.loops === undefined) {
+      controllerCapabilities().then((caps) => this.setState({ loops: caps.workflowLoops }));
+    }
   }
 
   componentDidUpdate(prevProps: Readonly<Props>) {
@@ -150,6 +168,12 @@ class WorkflowStudio extends React.Component<Props, State> {
     this.setState({ steps: setLoop(this.state.steps, loopStep.name, forEach), loopStep: undefined }, this.onChange);
   };
 
+  // onUseStepType renames every step of a redirected type to the definition
+  // replacing it; saving the workflow keeps it.
+  onUseStepType = (from: string, to: string) => {
+    this.setState({ steps: renamedSteps(this.state.steps, from, to) }, this.onChange);
+  };
+
   onGroupMode = (group: string, mode: WorkflowMode) => {
     const steps = this.state.steps.map((s) =>
       s.name === group
@@ -206,11 +230,15 @@ class WorkflowStudio extends React.Component<Props, State> {
                 onEdit={(step, group) => this.setState({ showStep: step, showGroup: group })}
                 onDelete={this.onDeleteStep}
                 onLoop={(step) => this.setState({ loopStep: step })}
+                loops={this.props.loops ?? this.state.loops}
                 onGroupMode={this.onGroupMode}
                 onMove={this.onMove}
                 onLink={this.onLink}
                 onUnlink={this.onUnlink}
                 readOnly={this.props.readOnly}
+                stepRedirects={this.props.stepRedirects}
+                project={this.props.project}
+                onUseStepType={this.onUseStepType}
               />
             </div>
           </Draggable>

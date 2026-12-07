@@ -5,18 +5,25 @@ import { AiOutlineDelete, AiOutlineDown, AiOutlineEdit, AiOutlineImport, AiOutli
 
 import Empty from '../../../../components/Empty';
 import Permission from '../../../../components/Permission';
+import { RedirectTag } from '../../../../components/RedirectTag';
 import { flattenProperties, PropertyList } from '../../../../components/RowList';
 import { RowAction } from '../../../../components/RowAction';
 import { Translation } from '../../../../components/Translation';
 import type { ApplicationDetail, ApplicationSource } from '@velaux/data';
 import { locale } from '../../../../utils/locale';
+import type { RedirectStatusIn } from '../../../../utils/redirects';
+import { redirectsFor } from '../../../../utils/redirects';
 import './index.less';
 
 type Props = {
   sources: ApplicationSource[];
   applicationDetail?: ApplicationDetail;
+  // statuses are the application's status in each env, for redirected types.
+  statuses?: RedirectStatusIn[];
   onDeleteSource: (name: string) => void;
   onShowSource: (source: ApplicationSource) => void;
+  // onUseSourceType renames a redirected source type to the definition replacing it.
+  onUseSourceType?: (source: ApplicationSource, to: string) => void;
 };
 
 const autoUpdateLabel = (autoUpdate?: boolean) => (autoUpdate === undefined ? 'Default' : autoUpdate ? 'On' : 'Off');
@@ -24,7 +31,7 @@ const autoUpdateLabel = (autoUpdate?: boolean) => (autoUpdate === undefined ? 'D
 // SourceList lists an application's sources as rows: each one's type, whether
 // it re-dispatches on change, and how to read it. A row expands to its
 // properties.
-const SourceList = ({ sources, applicationDetail, onDeleteSource, onShowSource }: Props) => {
+const SourceList = ({ sources, applicationDetail, statuses, onDeleteSource, onShowSource, onUseSourceType }: Props) => {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const projectName = applicationDetail?.project?.name;
   const toggle = (name: string) => setOpen({ ...open, [name]: !open[name] });
@@ -66,6 +73,19 @@ const SourceList = ({ sources, applicationDetail, onDeleteSource, onShowSource }
                 <span>
                   <span className="row-list-title">{item.name}</span>
                   <TypeLabel className="row-list-type" type={item.type} />
+                  {item.type && (
+                    <RedirectTag
+                      kind="SourceDefinition"
+                      type={item.type}
+                      redirects={redirectsFor(statuses, 'SourceDefinition', item.type)}
+                      project={projectName || ''}
+                      onUse={
+                        applicationDetail?.readOnly || !onUseSourceType
+                          ? undefined
+                          : (to: string) => onUseSourceType(item, to)
+                      }
+                    />
+                  )}
                 </span>
               </span>
               <span>

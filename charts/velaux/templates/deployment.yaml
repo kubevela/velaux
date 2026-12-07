@@ -1,0 +1,86 @@
+{{- $portal := include "velaux.portal" . }}
+{{- $joinOther := and (not $portal) .Values.portal }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "velaux.name" . }}
+  namespace: vela-system
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels:
+      {{- include "velaux.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "velaux.selector" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "velaux.sa" . }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ if kindIs "map" . }}{{ .name }}{{ else }}{{ . }}{{ end }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ include "velaux.name" . }}
+          image: {{ include "velaux.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            {{- include "velaux.command" . | nindent 12 }}
+          ports:
+            - name: port-8000
+              containerPort: 8000
+              protocol: TCP
+            {{- if include "velaux.serveTLS" . }}
+            - name: port-8443
+              containerPort: 8443
+              protocol: TCP
+            {{- end }}
+          # Ready once it serves. Both ports open together; a probe on the
+          # https one would log a TLS handshake error at every check.
+          readinessProbe:
+            tcpSocket:
+              port: 8000
+            periodSeconds: 3
+          {{- if $joinOther }}
+          # The join token stays out of the command line.
+          env:
+            - name: VELAUX_PORTAL_JOIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.portal.joinTokenSecret }}
+                  key: token
+            {{- with .Values.portal.portalCASecret }}
+            - name: VELAUX_PORTAL_CA_BUNDLE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: ca.crt
+            {{- end }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -51,6 +51,7 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/infrastructure/clients"
 	apis "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	apiutils "github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
@@ -65,6 +66,7 @@ type AddonService interface {
 	StatusAddon(ctx context.Context, name string) (*apis.AddonStatusResponse, error)
 	GetAddon(ctx context.Context, name string, registry string, version string) (*apis.DetailAddonResponse, error)
 	EnableAddon(ctx context.Context, name string, args apis.EnableAddonRequest) error
+	PlanAddon(ctx context.Context, name string, args apis.EnableAddonRequest) (*apis.AddonPlanResponse, error)
 	DisableAddon(ctx context.Context, name string, force bool) error
 	ListEnabledAddon(ctx context.Context) ([]*apis.AddonBaseStatus, error)
 	UpdateAddon(ctx context.Context, name string, args apis.EnableAddonRequest) error
@@ -82,7 +84,7 @@ func AddonImpl2AddonRes(impl *pkgaddon.UIData, config *rest.Config) (*apis.Detai
 			return nil, fmt.Errorf("convert %s file content to definition fail", def.Name)
 		}
 		defs = append(defs, &apis.AddonDefinition{
-			Name:        obj.GetName(),
+			Name:        apiutils.TypeOfDefinition(obj),
 			DefType:     obj.GetKind(),
 			Description: obj.GetAnnotations()["definition.oam.dev/description"],
 		})
@@ -95,7 +97,7 @@ func AddonImpl2AddonRes(impl *pkgaddon.UIData, config *rest.Config) (*apis.Detai
 			return nil, errors3.Wrapf(err, "fail to render definition: %s in cue's format", cueDef.Name)
 		}
 		defs = append(defs, &apis.AddonDefinition{
-			Name:        def.GetName(),
+			Name:        apiutils.TypeOfDefinition(&def.Unstructured),
 			DefType:     def.GetKind(),
 			Description: def.GetAnnotations()["definition.oam.dev/description"],
 		})
@@ -113,6 +115,7 @@ func AddonImpl2AddonRes(impl *pkgaddon.UIData, config *rest.Config) (*apis.Detai
 		Definitions:       defs,
 		RegistryName:      impl.RegistryName,
 		AvailableVersions: impl.AvailableVersions,
+		Conditions:        impl.Conditions,
 	}, nil
 }
 
@@ -152,7 +155,7 @@ func (u *addonServiceImpl) Init(ctx context.Context) error {
 // GetAddon will get addon information
 func (u *addonServiceImpl) GetAddon(ctx context.Context, name string, registry string, version string) (*apis.DetailAddonResponse, error) {
 	var addon *pkgaddon.UIData
-	var err error
+	var from pkgaddon.Registry
 	if registry == "" {
 		registries, err := u.RegistryDS.ListRegistries(ctx)
 		if err != nil {
@@ -164,6 +167,7 @@ func (u *addonServiceImpl) GetAddon(ctx context.Context, name string, registry s
 				return nil, err
 			}
 			if addon != nil {
+				from, registry = r, r.Name
 				break
 			}
 		}
@@ -176,6 +180,7 @@ func (u *addonServiceImpl) GetAddon(ctx context.Context, name string, registry s
 		if err != nil && !errors.Is(err, pkgaddon.ErrNotExist) {
 			return nil, err
 		}
+		from = addonRegistry
 	}
 
 	if addon == nil {
@@ -184,20 +189,65 @@ func (u *addonServiceImpl) GetAddon(ctx context.Context, name string, registry s
 
 	addon.UISchema = renderAddonCustomUISchema(ctx, u.KubeClient, name, addonDefaultUISchema(addon))
 
-	a, err := AddonImpl2AddonRes(addon, u.KubeConfig)
+	a, err := addonDetail(addon, registry, u.KubeConfig)
 	if err != nil {
 		return nil, err
+	}
+	// The definitions an addon's crates ship are read from its package, which
+	// the UI data leaves out. A package that does not load leaves them out
+	// too, rather than failing the drawer.
+	if pkg, err := pkgaddon.LoadInstallPackage(apiutils.AsVelaUXAdmin(ctx), u.KubeClient, from, u.addonRegistryCache, name, addon.Version); err == nil {
+		a.Definitions = append(a.Definitions, crateDefinitions(pkg)...)
+	} else {
+		klog.V(4).Infof("crate definitions of addon %s not listed: %v", name, err)
 	}
 	return a, nil
 }
 
+// addonDetail is the addon's detail as read from registry.
+func addonDetail(addon *pkgaddon.UIData, registry string, config *rest.Config) (*apis.DetailAddonResponse, error) {
+	a, err := AddonImpl2AddonRes(addon, config)
+	if err != nil {
+		return nil, err
+	}
+	a.RegistryName = registry
+	return a, nil
+}
+
+// crateDefinitions are the definitions an addon's crates ship, each named in
+// full as crate/line/name, which is how an Application writes its type.
+func crateDefinitions(pkg *pkgaddon.InstallPackage) []*apis.AddonDefinition {
+	if pkg == nil {
+		return nil
+	}
+	var defs []*apis.AddonDefinition
+	for _, c := range pkg.InlineCrates {
+		for line, l := range c.Lines {
+			for _, d := range l.Definitions {
+				obj := unstructured.Unstructured{Object: d}
+				defs = append(defs, &apis.AddonDefinition{
+					Name:        c.Name + "/" + line + "/" + obj.GetName(),
+					DefType:     obj.GetKind(),
+					Description: obj.GetAnnotations()["definition.oam.dev/description"],
+				})
+			}
+		}
+	}
+	sort.Slice(defs, func(i, j int) bool { return defs[i].Name < defs[j].Name })
+	return defs
+}
+
 func (u *addonServiceImpl) StatusAddon(ctx context.Context, name string) (*apis.AddonStatusResponse, error) {
-	status, err := pkgaddon.GetAddonStatus(ctx, u.KubeClient, name)
+	// The hub facts are VelaUX's own read, whoever asks for the status.
+	admin := apiutils.AsVelaUXAdmin(ctx)
+	status, err := pkgaddon.GetAddonStatus(ctx, u.KubeClient, name, pkgaddon.WithRenderDrift(pkgaddon.DriftInputs{
+		Hub: pkgaddon.NewCLIHubReader(admin, u.KubeClient, u.KubeConfig),
+	}))
 	if err != nil {
 		return nil, bcode.ErrGetAddonApplication
 	}
 	var allClusters []apis.NameAlias
-	clusters, err := multicluster.ListVirtualClusters(ctx, u.KubeClient)
+	clusters, err := multicluster.ListVirtualClusters(apiutils.AsVelaUXAdmin(ctx), u.KubeClient)
 	if err != nil {
 		klog.Errorf("err while list all clusters: %v", err)
 	}
@@ -230,6 +280,8 @@ func (u *addonServiceImpl) StatusAddon(ctx context.Context, name string) (*apis.
 		AppStatus:        *status.AppStatus,
 		Clusters:         status.Clusters,
 		AllClusters:      allClusters,
+		RenderDrift:      status.RenderDrift,
+		RenderDriftError: status.RenderDriftError,
 	}
 
 	var sec v1.Secret
@@ -442,7 +494,7 @@ func (u *addonServiceImpl) EnableAddon(ctx context.Context, name string, args ap
 			continue
 		}
 		// TODO: response the additional info to velaux users
-		_, err = pkgaddon.EnableAddon(ctx, name, args.Version, u.KubeClient, u.discoveryClient, u.Apply, u.KubeConfig, r, args.Args, u.addonRegistryCache, pkgaddon.FilterDependencyRegistries(i, registries))
+		_, err = pkgaddon.EnableAddon(ctx, name, args.Version, u.KubeClient, u.discoveryClient, u.Apply, u.KubeConfig, r, args.Args, u.addonRegistryCache, pkgaddon.FilterDependencyRegistries(i, registries), pkgaddon.AcknowledgeBreaking(args.Acknowledge...))
 		if err == nil {
 			return nil
 		}
@@ -452,16 +504,8 @@ func (u *addonServiceImpl) EnableAddon(ctx context.Context, name string, args ap
 			// one registry return addon not exist error, should not break other registry func
 			continue
 		}
-		if strings.Contains(err.Error(), "specified version") {
-			return bcode.ErrAddonInvalidVersion.SetMessage(err.Error())
-		}
-
-		// wrap this error with special bcode
-		if errors.As(err, &pkgaddon.VersionUnMatchError{}) {
-			return bcode.ErrAddonSystemVersionMismatch.SetMessage(err.Error())
-		}
 		// except `addon not found`, other errors should return directly
-		return err
+		return enableError(err)
 	}
 	return bcode.ErrAddonNotExist
 }
@@ -478,6 +522,9 @@ func (u *addonServiceImpl) DisableAddon(ctx context.Context, name string, force 
 	return nil
 }
 
+// ListEnabledAddon lists the addons whose Application is running. Other
+// Applications an addon installs, such as its crates', carry its name too, so
+// only the one named for the addon counts.
 func (u *addonServiceImpl) ListEnabledAddon(ctx context.Context) ([]*apis.AddonBaseStatus, error) {
 	apps := &v1beta1.ApplicationList{}
 	if err := u.KubeClient.List(ctx, apps, client.InNamespace(types.DefaultKubeVelaNS), client.HasLabels{oam.LabelAddonName}); err != nil {
@@ -485,13 +532,14 @@ func (u *addonServiceImpl) ListEnabledAddon(ctx context.Context) ([]*apis.AddonB
 	}
 	var response []*apis.AddonBaseStatus
 	for _, application := range apps.Items {
-		if addonName := application.Labels[oam.LabelAddonName]; addonName != "" {
+		if addonName := application.Labels[oam.LabelAddonName]; addonName != "" && application.Name == addonutil.Addon2AppName(addonName) {
 			if application.Status.Phase != common2.ApplicationRunning {
 				continue
 			}
 			response = append(response, &apis.AddonBaseStatus{
 				Name:      addonName,
 				Phase:     convertAppStateToAddonPhase(application.Status.Phase),
+				Version:   application.Labels[oam.LabelAddonVersion],
 				ManagedBy: addonManager(&application),
 			})
 		}
@@ -520,19 +568,15 @@ func (u *addonServiceImpl) UpdateAddon(ctx context.Context, name string, args ap
 
 	for i, r := range registries {
 		// TODO: response the additional info to velaux users
-		_, err = pkgaddon.EnableAddon(ctx, name, args.Version, u.KubeClient, u.discoveryClient, u.Apply, u.KubeConfig, r, args.Args, u.addonRegistryCache, pkgaddon.FilterDependencyRegistries(i, registries))
+		_, err = pkgaddon.EnableAddon(ctx, name, args.Version, u.KubeClient, u.discoveryClient, u.Apply, u.KubeConfig, r, args.Args, u.addonRegistryCache, pkgaddon.FilterDependencyRegistries(i, registries), pkgaddon.AcknowledgeBreaking(args.Acknowledge...))
 		if err == nil {
 			return nil
 		}
 		if errors.Is(err, pkgaddon.ErrNotExist) {
 			continue
 		}
-		// wrap this error with special bcode
-		if errors.As(err, &pkgaddon.VersionUnMatchError{}) {
-			return bcode.ErrAddonSystemVersionMismatch
-		}
 		// except `addon not found`, other errors should return directly
-		return err
+		return enableError(err)
 	}
 	return bcode.ErrAddonNotExist
 }

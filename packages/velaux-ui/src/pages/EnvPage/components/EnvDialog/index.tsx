@@ -174,7 +174,7 @@ class EnvDialog extends React.Component<Props, State> {
   convertTarget = () => {
     const { targets } = this.state;
     return (targets || []).map((target: Target) => ({
-      label: `${target.alias || target.name}(${target.cluster?.clusterName}/${target.cluster?.namespace})`,
+      label: `${target.alias || target.name} (${target.cluster?.clusterName}/${target.cluster?.namespace})`,
       value: target.name,
     }));
   };
@@ -217,7 +217,7 @@ class EnvDialog extends React.Component<Props, State> {
         checkPermission({ resource: `project:${project.name}/environment:*`, action: 'create' }, project.name, userInfo)
       ) {
         projectOptions.push({
-          label: project.alias ? `${project.alias}(${project.name})` : project.name,
+          label: project.alias ? `${project.alias} (${project.name})` : project.name,
           value: project.name,
         });
       }
@@ -393,7 +393,7 @@ class EnvDialog extends React.Component<Props, State> {
                       title={i18n.t('Name').toString()}
                       cell={(v: string, i: number, t: Target) => {
                         if (t.alias) {
-                          return `${t.name}(${t.alias})`;
+                          return `${t.name} (${t.alias})`;
                         }
                         return t.name;
                       }}

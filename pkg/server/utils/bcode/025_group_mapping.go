@@ -17,7 +17,7 @@ limitations under the License.
 package bcode
 
 var (
-	// ErrGroupMappingConfigNotFound means the velaux-rbac-cm ConfigMap was not found
+	// ErrGroupMappingConfigNotFound means the group mapping ConfigMap was not found
 	ErrGroupMappingConfigNotFound = NewBcode(404, 25001, "group mapping config not found")
 	// ErrGroupMappingInvalidConfig means the group mapping configuration is invalid
 	ErrGroupMappingInvalidConfig = NewBcode(400, 25002, "invalid group mapping configuration")

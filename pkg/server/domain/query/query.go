@@ -77,13 +77,14 @@ type Query struct {
 }
 
 // Run compiles the view's CUE with q's parameters, reading through cli and cfg
-// (for logs), and returns the value at q's export path.
+// (for logs), and returns the value at q's export path. Secrets read through cli
+// keep their keys and lose their values.
 func Run(ctx context.Context, view string, q Query, cli client.Client, cfg *rest.Config) (cue.Value, error) {
 	if err := checkImports(view); err != nil {
 		return cue.Value{}, err
 	}
 	ctx = oamprovidertypes.WithRuntimeParams(ctx, oamprovidertypes.RuntimeParams{
-		KubeClient:   cli,
+		KubeClient:   hideSecretValues(cli),
 		KubeConfig:   cfg,
 		KubeHandlers: &providertypes.KubeHandlers{Apply: refuseApply, Delete: refuseDelete},
 	})

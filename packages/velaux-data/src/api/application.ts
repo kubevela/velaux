@@ -70,6 +70,10 @@ export interface DefinitionDetail {
   status: string;
   // outputSchema is a source definition's schema: the value $(source.<name>) reads.
   outputSchema?: any;
+  // type is how an Application names the definition.
+  type?: string;
+  // redirectedFrom is the type asked for when no definition is named for it and this one, replacing it, was found instead.
+  redirectedFrom?: string;
 }
 
 export interface UIParam {
@@ -87,7 +91,20 @@ export interface UIParam {
     advanced?: boolean;
     section?: string;
     optionsFrom?: string;
+    // requiresAddon names the addon the parameter only works with; the form
+    // shows it disabled until that addon is enabled.
+    requiresAddon?: string;
+    // optionsRequireAddon names, per choice, the addon that choice only works
+    // with; the form offers it disabled until that addon is enabled.
+    optionsRequireAddon?: Record<string, string>;
+    // optionLabels names, per choice, the label shown for it in place of the
+    // value.
+    optionLabels?: Record<string, string>;
     expression?: 'never';
+    // docs is a page about the parameter, linked as Learn more.
+    docs?: string;
+    // generate is what the field's Generate button makes, in the browser.
+    generate?: 'password' | 'hex32' | 'bcrypt';
   };
   disable?: boolean;
   conditions?: ParamCondition[];
@@ -108,6 +125,8 @@ export interface ParamCondition {
 export interface GroupOption {
   label: string;
   keys: string[];
+  // advanced offers the option behind More, after the common ones.
+  advanced?: boolean;
 }
 
 export interface UIParamValidate {
@@ -182,6 +201,20 @@ export interface ApplicationStatus {
   autoUpdate?: boolean;
   // changedOutsideVelaux is whether the spec changed after VelaUX last deployed it, a change KubeVela doesn't roll out.
   changedOutsideVelaux?: boolean;
+  // redirects are the types the Application names that KubeVela renders with the definition replacing them.
+  redirects?: TypeRedirect[];
+}
+
+// TypeRedirect is a type an Application names that KubeVela redirected to the definition declaring it replaces it.
+export interface TypeRedirect {
+  // kind is the kind of definition, such as ComponentDefinition.
+  kind: string;
+  // type is the type as the Application writes it.
+  type: string;
+  // redirectedTo is the replacing definition as Applications name it.
+  redirectedTo: string;
+  // denied is set when the Application's user may not get the replacing definition, so the type does not render.
+  denied?: boolean;
 }
 
 // ApplicationSourceStatus is how one spec.sources binding resolved.
@@ -424,6 +457,9 @@ export interface ApplicationComponentBase {
   alias?: string;
   description?: string;
   labels?: Record<string, string>;
+  // type is the component's type, as a component's detail names it.
+  type: string;
+  /** @deprecated use type */
   componentType: string;
   creator?: string;
   main: boolean;
@@ -619,8 +655,15 @@ export interface ApplicationQuery {
 
 export interface ComponentDefinitionsBase {
   name: string;
+  // type is how an Application names it: its name, or crate/line/name for a crate's.
+  type?: string;
   workloadType?: string;
   unusableIn?: string[];
+  // currentLine marks the highest ranking stable line of a crate's definition
+  // installed in more than one line.
+  currentLine?: boolean;
+  // requiresAddon names the addon the definition only works with.
+  requiresAddon?: string;
 }
 
 export interface ApplicationPolicyBase {

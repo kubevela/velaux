@@ -27,6 +27,7 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
+	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/oam/util"
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
@@ -80,7 +81,7 @@ var _ = Describe("Test Cache", func() {
 		Expect(cr2ux.shouldSyncMetaFromCLI(ctx, app2, false)).Should(BeEquivalentTo(true))
 
 		// Only need to sync once.
-		cr2ux.syncCache(formatAppComposedName(app2.Name, app2.Namespace), "v1", 1)
+		cr2ux.syncCache(formatAppComposedName(app2.Name, app2.Namespace), "v1", 1, "")
 		Expect(cr2ux.shouldSyncMetaFromCLI(ctx, app2, false)).Should(BeEquivalentTo(false))
 
 		app3 := &v1beta1.Application{}
@@ -97,7 +98,7 @@ var _ = Describe("Test Cache", func() {
 			model.LabelSyncRevision:  "v1",
 			model.LabelSyncNamespace: "app1-ns",
 		}})).Should(BeNil())
-		cr2ux.syncCache(formatAppComposedName(app1.Name, app1.Namespace), "v1", 0)
+		cr2ux.syncCache(formatAppComposedName(app1.Name, app1.Namespace), "v1", 0, "")
 		app1.Status.LatestRevision = &common.Revision{Name: "v1"}
 		Expect(cr2ux.shouldSyncMetaFromCLI(ctx, app1, false)).Should(BeEquivalentTo(false))
 		Expect(cr2ux.shouldSyncMetaFromCLI(ctx, app1, true)).Should(BeEquivalentTo(true))
@@ -136,8 +137,33 @@ var _ = Describe("Test Cache", func() {
 
 		current := &v1beta1.Application{}
 		current.Name, current.Namespace = "addon-new", "vela-system"
+		current.Labels = map[string]string{oam.LabelAddonName: "new"}
 		current.Status.LatestRevision = &common.Revision{Name: "addon-new-v1"}
 		Expect(cr2ux.shouldSyncMetaFromCLI(ctx, current, false)).Should(BeFalse(), "an up-to-date record is not")
+	})
+
+	It("Test a record synced as a user's application is synced again once it is an addon's", func() {
+		dbNamespace := "cache-db-ns4-test"
+		ds, err := NewDatastore(datastore.Config{Type: "kubeapi", Database: dbNamespace})
+		Expect(err).Should(BeNil())
+		ns := corev1.Namespace{}
+		ns.Name = dbNamespace
+		Expect(k8sClient.Create(context.TODO(), &ns)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		cr2ux := newCR2UX(ds)
+		ctx := context.Background()
+
+		Expect(ds.Add(ctx, &model.Application{Name: "crate-fluxcd", Labels: map[string]string{
+			model.LabelSyncRevision:      "crate-fluxcd-v1",
+			model.LabelSyncNamespace:     "vela-system",
+			velatypes.LabelSourceOfTruth: velatypes.FromCR,
+		}})).Should(BeNil())
+		Expect(cr2ux.initCache(ctx)).Should(BeNil())
+
+		crateApp := &v1beta1.Application{}
+		crateApp.Name, crateApp.Namespace = "crate-fluxcd", "vela-system"
+		crateApp.Labels = map[string]string{oam.LabelAddonName: "fluxcd", oam.LabelOwnerName: "addon-fluxcd"}
+		crateApp.Status.LatestRevision = &common.Revision{Name: "crate-fluxcd-v1"}
+		Expect(cr2ux.shouldSyncMetaFromCLI(ctx, crateApp, false)).Should(BeTrue(), "the revision is unchanged, but the addon it belongs to is not")
 	})
 
 	It("Test don't cache with from inner system label", func() {

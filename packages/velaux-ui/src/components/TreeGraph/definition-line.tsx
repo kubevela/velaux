@@ -3,6 +3,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { ProjectContext } from '../../context';
 
 import { listDefinitionRevisions } from '../../api/definitions';
+import { compactType } from '../../utils/definitionType';
 import type { DefinitionRevision } from '../../utils/definitionVersion';
 import { inUseLabel, splitType } from '../../utils/definitionVersion';
 
@@ -43,8 +44,9 @@ export function useInUseLabel(kind: 'component' | 'source' | 'trait', type?: str
   return revisions ? inUseLabel(version, revisions) : version || 'latest';
 }
 
-// DefinitionLine is the definition a node is an instance of, and under it the
-// revision its type resolves to.
+// DefinitionLine is the definition a node is an instance of, a crate's by its
+// own name, and under it the revision its type resolves to. The node's hover
+// card gives the full type.
 export const DefinitionLine = (props: { kind: 'component' | 'source'; type?: string }) => {
   const { name } = splitType(props.type);
   const label = useInUseLabel(props.kind, props.type);
@@ -53,7 +55,7 @@ export const DefinitionLine = (props: { kind: 'component' | 'source'; type?: str
   }
   return (
     <div className="definition-line">
-      <span className="definition-name">{name}</span>
+      <span className="definition-name">{compactType(props.type)}</span>
       <span className="definition-version">{label}</span>
     </div>
   );

@@ -1,0 +1,273 @@
+.releases-muted {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.releases-version {
+  padding: 0 6px;
+  font-size: 12px;
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+
+.releases-row {
+  cursor: pointer;
+}
+
+.release-path {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.release-path-title {
+  color: #64748b;
+  font-weight: 600;
+}
+
+.release-path-steps {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  li + li::before {
+    margin-right: 8px;
+    color: #94a3b8;
+    content: '→';
+  }
+  code {
+    padding: 0 6px;
+    font-size: 12px;
+    background: #f1f5f9;
+    border-radius: 4px;
+  }
+}
+
+.release-progress {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.release-progress-step {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 2px 10px;
+  color: #94a3b8;
+  font-size: 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  &.tone-done {
+    color: #15803d;
+    background: #f0fdf4;
+    border-color: #bbf7d0;
+  }
+  &.tone-failed {
+    color: #b91c1c;
+    background: #fef2f2;
+    border-color: #fecaca;
+  }
+  &.tone-next {
+    color: #1d4ed8;
+    border-style: dashed;
+    border-color: #93c5fd;
+  }
+}
+
+.release-progress-dot {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.release-detail {
+  .release-progress {
+    margin: 16px 0;
+  }
+  .release-progress-step {
+    padding: 4px 14px;
+    font-size: 13px;
+  }
+}
+
+.release-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  h2 {
+    margin: 4px 0;
+    font-weight: 600;
+    font-size: 20px;
+  }
+}
+
+.release-detail-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.release-blocked {
+  margin: 0 0 16px;
+  color: #b45309;
+}
+
+.release-section {
+  margin-top: 16px;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  h3 {
+    margin: 0 0 8px;
+    font-weight: 600;
+    font-size: 14px;
+  }
+}
+
+.release-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  th {
+    padding: 8px 12px;
+    color: #64748b;
+    font-weight: 600;
+    text-align: left;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  td {
+    padding: 8px 12px;
+    vertical-align: top;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  tr.release-step-first td {
+    border-top: 1px solid #e2e8f0;
+  }
+  code {
+    display: inline-block;
+    margin: 0 6px 4px 0;
+    padding: 0 6px;
+    font-size: 12px;
+    background: #f1f5f9;
+    border-radius: 4px;
+  }
+}
+
+.release-step-cell {
+  width: 200px;
+}
+
+.release-ack {
+  text-align: right;
+}
+
+.release-error {
+  color: #b91c1c;
+}
+
+.release-spec {
+  max-height: 60vh;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.stage-file {
+  margin-bottom: 8px;
+}
+
+.path-step-edit {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.path-step-number {
+  width: 20px;
+  color: #64748b;
+  font-weight: 600;
+  text-align: center;
+}
+
+.path-step-hubs {
+  width: 140px;
+  overflow: hidden;
+  color: #64748b;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.path-add-step {
+  margin-left: 32px;
+}
+
+.releases-tab-bar {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0;
+}
+
+.releases-form {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 12px 16px;
+  align-items: center;
+  label {
+    color: #475569;
+    font-weight: 600;
+  }
+}
+
+.releases-form-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.watch-error {
+  margin-top: 4px;
+  color: #b91c1c;
+  font-size: 12px;
+}
+
+.watch-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.releases-form > .next-input,
+.releases-form > .next-select {
+  width: 100%;
+}
+
+.releases-off {
+  padding: 24px;
+  color: #475569;
+  background: #fff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+}

@@ -16,6 +16,10 @@ import {
   getApplicationStatistics,
   getSources,
   deleteSource,
+  updatePolicy,
+  updateSource,
+  updateTrait,
+  renameComponentType,
 } from '../../api/application';
 import { getComponentDefinitions, getPolicyDefinitions } from '../../api/definitions';
 import { wantsAdd } from '../../layout/Application/components/AppTabs/add';
@@ -47,6 +51,7 @@ import type {
 import type { APIError } from '../../utils/errors';
 import { handleError } from '../../utils/errors';
 import { locale } from '../../utils/locale';
+import { renamedPolicy, renamedSource, renamedTrait } from '../../utils/redirects';
 import EditAppDialog from '../ApplicationList/components/EditAppDialog';
 
 import ComponentDialog from './components/ComponentDialog';
@@ -192,6 +197,56 @@ class ApplicationConfig extends Component<Props, State> {
     getSources(this.state.appName).then((res: { sources?: ApplicationSource[] }) => {
       if (res) {
         this.setState({ sources: res.sources || [] });
+      }
+    });
+  };
+
+  // usedType says a redirected type now names the definition replacing it, in
+  // VelaUX's model; the next deploy rolls it out.
+  usedType = (to: string) => {
+    Message.success({
+      duration: 4000,
+      content: i18n.t('Now uses {{to}}. Deploy to roll it out.', { to }).toString(),
+    });
+  };
+
+  onUseComponentType = (componentName: string, to: string) => {
+    renameComponentType(this.state.appName, componentName, to).then((res: any) => {
+      if (res) {
+        this.usedType(to);
+        this.onLoadApplicationComponents();
+      }
+    });
+  };
+
+  onUseTraitType = (componentName: string, trait: Trait, to: string) => {
+    updateTrait(renamedTrait(trait, to), { appName: this.state.appName, componentName, traitType: trait.type }).then(
+      (res: any) => {
+        if (res) {
+          this.usedType(to);
+          this.onLoadApplicationComponents();
+        }
+      }
+    );
+  };
+
+  onUsePolicyType = (policyName: string, to: string) => {
+    const { appName } = this.state;
+    getPolicyDetail({ appName, policyName })
+      .then((detail: ApplicationPolicyDetail) => updatePolicy(appName, policyName, renamedPolicy(detail, to)))
+      .then((res: any) => {
+        if (res) {
+          this.usedType(to);
+          this.loadApplicationPolicies();
+        }
+      });
+  };
+
+  onUseSourceType = (source: ApplicationSource, to: string) => {
+    updateSource(this.state.appName, source.name, renamedSource(source, to)).then((res: any) => {
+      if (res) {
+        this.usedType(to);
+        this.loadSources();
       }
     });
   };
@@ -750,6 +805,8 @@ class ApplicationConfig extends Component<Props, State> {
               <SourceList
                 sources={sources}
                 applicationDetail={applicationDetail}
+                statuses={this.props.applicationAllStatus}
+                onUseSourceType={this.onUseSourceType}
                 onDeleteSource={this.onDeleteSource}
                 onShowSource={(source: ApplicationSource) => this.setState({ visibleSource: true, editSource: source })}
               />
@@ -795,6 +852,8 @@ class ApplicationConfig extends Component<Props, State> {
                 onDeleteTrait={this.onDeleteTrait}
                 onAddTrait={(name: string) => this.onAddTrait(name, true)}
                 changeTraitStats={this.changeTraitStats}
+                onUseComponentType={this.onUseComponentType}
+                onUseTraitType={this.onUseTraitType}
               />
             </Col>
           )}
@@ -840,6 +899,7 @@ class ApplicationConfig extends Component<Props, State> {
                 onShowPolicy={(name: string) => {
                   this.onEditPolicy(name);
                 }}
+                onUsePolicyType={this.onUsePolicyType}
               />
             </Col>
           )}

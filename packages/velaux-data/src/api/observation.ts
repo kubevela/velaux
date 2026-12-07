@@ -144,6 +144,7 @@ export interface Secret {
     annotations: Record<string, string>;
     labels: Record<string, string>;
   };
+  // data names the Secret's keys; VelaUX's server empties their values.
   data: Record<string, string>;
 }
 

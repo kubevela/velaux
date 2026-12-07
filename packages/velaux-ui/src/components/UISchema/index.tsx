@@ -1,10 +1,11 @@
 import React, { Component } from 'react';
 
+import { InstallWithChoice } from '../InstallWithChoice';
 import { Translation } from '../Translation';
-import type { ExpressionStep, ParamCondition, UIParam, UIParamValidate, Definition } from '@velaux/data';
+import type { ExpressionStep, GroupOption, ParamCondition, UIParam, UIParamValidate, Definition } from '@velaux/data';
 
 import type { Rule } from '@alifd/field';
-import { Balloon, Form, Input, Select, Field, Switch, Grid, Divider, Collapse } from '@alifd/next';
+import { Balloon, Form, Input, Radio, Select, Field, Switch, Divider, Collapse } from '@alifd/next';
 import { AiOutlineLock } from 'react-icons/ai';
 
 import './index.less';
@@ -25,6 +26,7 @@ import HelmValues from '../../extends/HelmValues';
 import ImageInput from '../../extends/ImageInput';
 import K8sObjectsCode from '../../extends/K8sObjectsCode';
 import KV from '../../extends/KV';
+import KVList from '../../extends/KVList';
 import MemoryNumber from '../../extends/MemoryNumber';
 import PolicySelect from '../../extends/PolicySelect';
 import SecretKeySelect from '../../extends/SecretKeySelect';
@@ -33,19 +35,41 @@ import Strings from '../../extends/Strings';
 import Numbers from '../../extends/Numbers';
 import Structs from '../../extends/Structs';
 import StructMap from '../../extends/StructMap';
+import YAMLCode from '../../extends/YAMLCode';
 import ExpressionEditor from '../../extends/ExpressionEditor';
 import { blockingIssue, hasExpression } from '../../extends/ExpressionEditor/completion';
 import { checkDraftExpression, checkExpression } from '../../api/application';
+import { latestByKey } from '../../utils/latest';
+import { showsExpression } from '../../utils/expressionMode';
 import type { ExpressionEnv } from '../../extends/ExpressionEditor';
 import OptionsFromSelect, { isOptionsSource } from '../../extends/OptionsFromSelect';
 import { checkImageName, replaceUrl } from '../../utils/common';
+import { isInstallWithField } from '../../utils/installWith';
 import { locale } from '../../utils/locale';
 import { getValue } from '../../utils/utils';
+import { asWritten } from '../../utils/i18nOptions';
+import { labelledOptions } from '../../utils/optionLabels';
 import { immutableLocked } from '../../utils/immutable';
+import { fallbackUIType } from '../../utils/fallbackUIType';
+import { enabledAddonNames } from '../../utils/enabledAddons';
+import { docsLink } from '../../utils/docsLink';
+import { generatable } from '../../utils/generate';
+import { checkQuantity } from '../../utils/quantity';
+import QuantityInput from '../../extends/QuantityInput';
+import SwitchMap from '../../extends/SwitchMap';
+import ScheduleInput from '../../extends/ScheduleInput';
+import { checkCron, checkDuration } from '../../utils/schedule';
+import { chosenOption, keepForOption, optionParams, splitOptions } from '../../utils/oneOf';
+import { isSwitchMap } from '../../utils/switchMap';
+import GenerateValue from '../../extends/GenerateValue';
+import { conditionsHold, visibleValues, withDefaults } from '../../utils/conditions';
+import { choiceMissingAddon, choiceOptions, paramMissingAddon } from '../../utils/requiresAddon';
+import { RequiresAddonNote, requiresAddonReason } from '../RequiresAddon';
 import DefinitionCode from '../DefinitionCode';
+import Description from './Description';
 import { If } from '../If';
-
-const { Col, Row } = Grid;
+import { errorTabs, formTabs, General, hidesAsAdvanced, isShort, tabOf } from '../../utils/formLayout';
+import type { FormTab } from '../../utils/formLayout';
 
 // ExpressionContext says where a form's values are written, so its fields can
 // take $( ) expressions: the application, and the surface (component, trait,
@@ -90,7 +114,6 @@ type Props = {
   value?: any;
   enableCodeEdit?: boolean;
   uiSchema?: UIParam[];
-  maxColSpan?: number;
   onChange?: (params: any) => void;
   // onValidityChange hears whether the form can be saved as it stands: no
   // expression the server finds an error in, no required field left empty.
@@ -106,7 +129,32 @@ type Props = {
   deployed?: boolean;
   parentScope?: Scope;
   expressions?: ExpressionContext;
+  // providedAddons are the addons the form installs itself, such as an addon's
+  // own dependencies, which a parameter that requires one may count on.
+  providedAddons?: string[];
+  // submitted says the page hosting the form has tried to save it. Until it
+  // has, a field shows its errors only once it has been changed.
+  submitted?: boolean;
 };
+
+// FormFrame is what a form's nested forms (groups, list items) read from the
+// top-level form around them.
+type FormFrame = {
+  nested: boolean;
+  submitted: boolean;
+};
+
+const FormFrameContext = React.createContext<FormFrame>({ nested: false, submitted: false });
+
+// needsAddons reports whether any parameter, at any depth, requires an addon.
+function needsAddons(schema?: UIParam[]): boolean {
+  return (schema || []).some(
+    (p) =>
+      !!p.style?.requiresAddon ||
+      needsAddons(p.subParameters) ||
+      needsAddons(p.additionalParameter ? [p.additionalParameter] : [])
+  );
+}
 
 // toJSRegExp compiles a CUE (RE2) pattern for the browser. A leading inline
 // flag group such as (?i) becomes a JavaScript flag; a pattern JavaScript
@@ -193,17 +241,34 @@ function convertRule(validate?: UIParamValidate) {
 }
 
 type State = {
+  // tab is the open tab of a top-level form; errorTabs are those holding a
+  // field with an error.
+  tab?: string;
+  errorTabs?: string[];
   secretKeys?: string[];
   advanced: boolean;
   codeError?: string;
   // expressionKeys records the params switched to or from an expression;
   // others start in expression mode when their value holds one.
   expressionKeys: Record<string, boolean>;
+  // enabledAddons are the addons enabled on the hub, read when a parameter
+  // requires one; unset until read.
+  enabledAddons?: string[];
+  // oneOfChoice is the branch chosen in each +ui:oneOf group, by label.
+  oneOfChoice: Record<string, string>;
 };
 
 class UISchema extends Component<Props, State> {
+  static contextType = FormFrameContext;
+  context!: FormFrame;
   form: Field;
+  // touched holds the fields changed in this form, the ones that show their
+  // errors before a save.
+  touched = new Set<string>();
   registerForm: Record<string, Field>;
+  // yamlErrors holds the parse error of each YAML field whose editor text is
+  // not a map, keeping the form from submitting the value it had before.
+  yamlErrors: Record<string, string> = {};
   // stored holds the values the form opened with. KubeVela locks an immutable
   // parameter only once a value has been deployed, so one that was never set
   // can still be filled in.
@@ -217,6 +282,7 @@ class UISchema extends Component<Props, State> {
     });
     this.form = new Field(this, {
       onChange: (name: string, value: any) => {
+        this.touched.add(name);
         const values: any = this.form.getValues();
         // Can not assign the empty value for the field with the number type
         if (paramKeyMap[name] && paramKeyMap[name].uiType == 'Number' && value === '') {
@@ -228,7 +294,7 @@ class UISchema extends Component<Props, State> {
         }
         const { onChange } = this.props;
         if (onChange) {
-          onChange(values);
+          onChange(visibleValues(this.props.uiSchema, values, this.conditionValue));
         }
         this.reportValidity();
         this.refreshExpressionErrors();
@@ -242,6 +308,7 @@ class UISchema extends Component<Props, State> {
       secretKeys: [],
       advanced: props.advanced || false,
       expressionKeys: {},
+      oneOfChoice: {},
     };
   }
 
@@ -249,11 +316,24 @@ class UISchema extends Component<Props, State> {
     this.setValues();
     this.reportValidity();
     this.refreshExpressionErrors();
+    this.loadEnabledAddons();
+  };
+
+  loadEnabledAddons = () => {
+    if (!needsAddons(this.props.uiSchema)) {
+      return;
+    }
+    enabledAddonNames().then((enabledAddons) => {
+      if (enabledAddons) {
+        this.setState({ enabledAddons });
+      }
+    });
   };
 
   // A new schema, a new type or version, is judged afresh.
   componentDidUpdate(prev: Props) {
     if (prev.uiSchema !== this.props.uiSchema) {
+      this.loadEnabledAddons();
       this.exprErrors = {};
       this.childInvalid = {};
       this.lastValid = undefined;
@@ -327,15 +407,19 @@ class UISchema extends Component<Props, State> {
     return check.then((res: any) => blockingIssue(res?.issues)?.message).catch(() => undefined);
   };
 
+  latestCheck = latestByKey<string | undefined>();
+
+  // checkExpressionRule reports the check of the newest value only: a field checks on every
+  // keystroke, and the answers can arrive out of order.
   checkExpressionRule = (param: UIParam, value: any, callback: (error?: string) => void) => {
-    this.checkOne(param, value).then((error) => callback(error));
+    this.latestCheck(param.jsonKey, this.checkOne(param, value), (error) => callback(error));
   };
 
-  // checkExpressions checks every param holding an expression, shown or not: a
-  // param folded under Advanced is not in the form, but its value is saved.
+  // checkExpressions checks every expressible param holding an expression, shown or
+  // not: a param folded under Advanced is not in the form, but its value is saved.
   checkExpressions = async (): Promise<Record<string, string>> => {
     const values: Record<string, any> = { ...(this.props.value || {}), ...(this.form.getValues() || {}) };
-    const params = (this.props.uiSchema || []).filter((p) => hasExpression(values[p.jsonKey]));
+    const params = (this.props.uiSchema || []).filter((p) => this.expressible(p) && hasExpression(values[p.jsonKey]));
     const errors = await Promise.all(params.map((p) => this.checkOne(p, values[p.jsonKey])));
     const out: Record<string, string> = {};
     params.forEach((p, i) => {
@@ -373,11 +457,23 @@ class UISchema extends Component<Props, State> {
     }
   }
 
+  // submitted says whether the form shows every error: once the page hosting
+  // it has tried to save, as its own prop or, nested, the top form's.
+  submitted = (): boolean => (this.context.nested ? this.context.submitted : !!this.props.submitted);
+
+  // validate checks every field once the form is submitted. Before that it
+  // checks only the fields changed, as a page validates its properties on
+  // every change, and a field nobody has touched stays quiet.
   validate = (callback: (error?: string) => void) => {
-    this.form.validate((errors) => {
+    const names = this.submitted() ? undefined : Array.from(this.touched);
+    if (names && names.length === 0) {
+      callback(this.state.codeError ? 'ui schema validate failure' : undefined);
+      return;
+    }
+    this.form.validate(names, (errors) => {
       const { codeError } = this.state;
       if (errors) {
-        console.log(errors);
+        this.markErrorTabs(Object.keys(errors));
         callback('ui schema validate failure');
         return;
       }
@@ -387,6 +483,7 @@ class UISchema extends Component<Props, State> {
       }
       this.checkExpressions().then((errors) => {
         const keys = Object.keys(errors);
+        this.markErrorTabs(keys);
         if (keys.length === 0) {
           callback();
           return;
@@ -416,21 +513,16 @@ class UISchema extends Component<Props, State> {
 
   inExpressionMode = (param: UIParam, initValue: any): boolean => {
     const chosen = this.state.expressionKeys[param.jsonKey];
-    if (chosen !== undefined) {
-      return chosen;
-    }
-    if (this.openedAsExpression[param.jsonKey]) {
-      return true;
-    }
+    const opened = this.openedAsExpression[param.jsonKey];
     const current = this.form.getValue(param.jsonKey);
-    const v = current === undefined ? initValue : current;
-    const held = typeof v === 'string' && v.indexOf('$(') > -1 && param.style?.expression !== 'never';
-    if (held) {
+    const value = current === undefined ? initValue : current;
+    const on = showsExpression({ expressible: this.expressible(param), chosen, opened, value });
+    if (on && chosen === undefined && !opened) {
       this.openedAsExpression[param.jsonKey] = true;
       const typing = document.activeElement?.closest(`[data-param="${CSS.escape(param.jsonKey)}"]`);
       this.focusOnSwitch[param.jsonKey] = !!typing;
     }
-    return held;
+    return on;
   };
 
   setExpressionMode = (param: UIParam, on: boolean) => {
@@ -482,6 +574,59 @@ class UISchema extends Component<Props, State> {
     );
   };
 
+  // oneOfOption is the branch a +ui:oneOf group shows: the one chosen here,
+  // or else the one its value was written for.
+  oneOfOption = (param: UIParam): GroupOption | undefined => {
+    const options = param.subParameterGroupOption;
+    if (!options || options.length === 0) {
+      return undefined;
+    }
+    const chosen = options.find((o) => o.label === this.state.oneOfChoice[param.jsonKey]);
+    return chosen || chosenOption(options, this.form.getValue(param.jsonKey));
+  };
+
+  // chooseOneOf switches a +ui:oneOf group to another branch, keeping only the
+  // fields the two share.
+  chooseOneOf = (param: UIParam, label: string) => {
+    const option = (param.subParameterGroupOption || []).find((o) => o.label === label);
+    if (!option) {
+      return;
+    }
+    this.form.setValue(param.jsonKey, keepForOption(this.form.getValue(param.jsonKey), option));
+    this.setState({ oneOfChoice: { ...this.state.oneOfChoice, [param.jsonKey]: label } }, () => {
+      this.props.onChange?.(visibleValues(this.props.uiSchema, this.form.getValues(), this.conditionValue));
+    });
+  };
+
+  // oneOfChooser offers a +ui:oneOf group's branches: the common ones as
+  // buttons, the rarer ones under More.
+  oneOfChooser = (param: UIParam, chosen: GroupOption, disabled: boolean) => {
+    const { common, more } = splitOptions(param.subParameterGroupOption || []);
+    const inMore = more.some((o) => o.label === chosen.label);
+    return (
+      <div className="ui-schema-one-of">
+        <Radio.Group
+          shape="button"
+          disabled={disabled}
+          value={inMore ? undefined : chosen.label}
+          onChange={(v: any) => this.chooseOneOf(param, String(v))}
+          dataSource={common.map((o) => ({ label: o.label, value: o.label }))}
+        />
+        {more.length > 0 && (
+          <Select
+            style={{ width: 180 }}
+            className={inMore ? 'ui-schema-one-of-more chosen' : 'ui-schema-one-of-more'}
+            disabled={disabled}
+            placeholder={i18n.t('More')}
+            value={inMore ? chosen.label : undefined}
+            onChange={(v: string) => this.chooseOneOf(param, v)}
+            dataSource={more.map((o) => ({ label: o.label, value: o.label }))}
+          />
+        )}
+      </div>
+    );
+  };
+
   // conditionValue reads the field a condition names: in this form, in a
   // child object (`storage.kind`), or in an enclosing form (`../mode`).
   conditionValue = (jsonKey: string) => {
@@ -494,7 +639,10 @@ class UISchema extends Component<Props, State> {
     return scope ? getValue(key, scope.getValues()) : undefined;
   };
 
-  scope = (): Scope => ({ getValues: () => this.form.getValues(), parent: this.props.parentScope });
+  scope = (): Scope => ({
+    getValues: () => withDefaults(this.props.uiSchema, this.form.getValues()),
+    parent: this.props.parentScope,
+  });
 
   // inSections gathers the rendered params of each named section into one
   // collapsible panel, placed where the section's first param is.
@@ -522,58 +670,97 @@ class UISchema extends Component<Props, State> {
       }
       placed.add(section);
       out.push(
-        <Col key={`section-${section}`} span={24} style={{ padding: '0 4px', marginBottom: '16px' }}>
+        <div key={`section-${section}`} className="ui-schema-field ui-schema-wide ui-schema-section">
           <Collapse defaultExpandedKeys={[section]}>
             <Collapse.Panel key={section} title={section}>
-              <Row wrap={true}>{sections[section]}</Row>
+              <div className="ui-schema-grid">{sections[section]}</div>
             </Collapse.Panel>
           </Collapse>
-        </Col>
+        </div>
       );
     });
     return out;
   };
 
-  conditionAllowRender = (conditions?: ParamCondition[]) => {
-    if (!conditions || conditions.length == 0) {
-      return true;
+  conditionAllowRender = (conditions?: ParamCondition[]) => conditionsHold(conditions, this.conditionValue);
+
+  // tabbed says whether the form may draw tabs: only a page's top-level form does.
+  tabbed = () => !this.context.nested && !this.props.inline && !this.props.disableRenderRow;
+
+  // shownParams are the top-level params drawn as the form stands.
+  shownParams = (): UIParam[] =>
+    (this.props.uiSchema || []).filter(
+      (p) => !p.disable && this.conditionAllowRender(p.conditions) && !hidesAsAdvanced(p, this.state.advanced)
+    );
+
+  activeTab = (tabs: FormTab[]): string =>
+    tabs.some((t) => t.name === this.state.tab) ? (this.state.tab as string) : tabs[0].name;
+
+  // markErrorTabs marks the tabs holding the params with errors. After a save
+  // it also opens the first of them, unless the open tab holds one too.
+  markErrorTabs = (keys: string[]) => {
+    if (!this.tabbed()) {
+      return;
     }
-    const action = {
-      disable: 0,
-      enable: 0,
-    };
-    let enableConditionCount = 0;
-    conditions.map((condition) => {
-      const value = this.conditionValue(condition.jsonKey);
-      // the enable conditions count
-      if (condition.action == 'enable' || !condition.action) {
-        enableConditionCount += 1;
-      }
-      switch (condition.op) {
-        case 'in':
-          if (Array.isArray(condition.value) && condition.value.includes(value)) {
-            action[condition.action || 'enable'] += 1;
-          }
-          break;
-        case '!=':
-          if (condition.value != value) {
-            action[condition.action || 'enable'] += 1;
-          }
-          break;
-        default:
-          if (condition.value == value) {
-            action[condition.action || 'enable'] += 1;
-          }
+    const shown = this.shownParams();
+    const tabs = formTabs(shown);
+    if (tabs.length === 0) {
+      return;
+    }
+    const marked = errorTabs(tabs, shown, keys);
+    const open = this.activeTab(tabs);
+    const tab = this.submitted() && marked.length > 0 && !marked.includes(open) ? marked[0] : open;
+    if (tab !== open || marked.join() !== (this.state.errorTabs || []).join()) {
+      this.setState({ tab, errorTabs: marked });
+    }
+  };
+
+  // inTabs draws a top-level form as a row of tabs over one panel each. Every
+  // panel stays mounted, hidden but for the open one, so a save still
+  // validates the fields of the others. A section is a tab here, so its
+  // fields sit in the panel without the section's own collapsible header.
+  inTabs = (uiSchema: UIParam[], items: Array<React.ReactElement | undefined>, tabs: FormTab[]) => {
+    const open = this.activeTab(tabs);
+    const marked = this.state.errorTabs || [];
+    const panels: Record<string, React.ReactElement[]> = {};
+    uiSchema.forEach((param, i) => {
+      const item = items[i];
+      if (item) {
+        const name = tabOf(param);
+        (panels[name] = panels[name] || []).push(item);
       }
     });
-    if (action.disable > 0) {
-      return false;
-    }
-    if (action.enable > 0 && action.enable == enableConditionCount) {
-      return true;
-    }
-    // all condition can not matching or not all enable conditions are matched
-    return false;
+    return (
+      <div className="ui-schema-tabs">
+        <div className="ui-schema-tablist" role="tablist">
+          {tabs.map((t) => (
+            <button
+              key={t.name}
+              type="button"
+              role="tab"
+              aria-selected={t.name === open}
+              className={`ui-schema-tab${t.name === open ? ' active' : ''}${
+                marked.includes(t.name) ? ' has-error' : ''
+              }`}
+              onClick={() => this.setState({ tab: t.name })}
+            >
+              {t.name === General ? i18n.t('General') : asWritten(i18n, t.name)}
+              {t.required && <span className="ui-schema-tab-required">*</span>}
+            </button>
+          ))}
+        </div>
+        {tabs.map((t) => (
+          <div
+            key={t.name}
+            role="tabpanel"
+            className="ui-schema-grid"
+            style={t.name === open ? undefined : { display: 'none' }}
+          >
+            {panels[t.name]}
+          </div>
+        ))}
+      </div>
+    );
   };
 
   renderDocumentURL = () => {
@@ -640,32 +827,15 @@ class UISchema extends Component<Props, State> {
 
   render() {
     const { advanced } = this.state;
-    const { uiSchema, inline, maxColSpan, disableRenderRow, value, mode, enableCodeEdit } = this.props;
+    const { uiSchema, inline, disableRenderRow, value, mode, enableCodeEdit } = this.props;
     if (!uiSchema || enableCodeEdit) {
       return this.renderCodeEdit();
     }
-    let onlyShowRequired = false;
-    let couldShowParamCount = 0;
-    uiSchema.map((param) => {
-      if (param.disable) {
-        return;
-      }
-      // Determine whether to continue rendering according to conditions.
-      if (!this.conditionAllowRender(param.conditions)) {
-        return;
-      }
-      couldShowParamCount += 1;
-    });
+    // The Advanced switch shows when a field it folds away is there to fold.
+    const hasAdvanced = uiSchema.some(
+      (param) => !param.disable && param.style?.advanced && this.conditionAllowRender(param.conditions)
+    );
 
-    // if the param's count is small, not hide the params
-    if (couldShowParamCount > 5) {
-      onlyShowRequired = true;
-    }
-    // A schema that marks its advanced params hides exactly those.
-    const explicitAdvanced = uiSchema.some((param) => param.style?.advanced);
-
-    let couldBeDisabledParamCount = 0;
-    let requiredParamCount = 0;
     const items = uiSchema.map((param) => {
       const init = this.form.init;
       const required = param.validate && param.validate.required;
@@ -677,17 +847,17 @@ class UISchema extends Component<Props, State> {
         return;
       }
 
-      if (!required) {
-        couldBeDisabledParamCount += 1;
-      } else {
-        requiredParamCount += 1;
-      }
-
-      if (explicitAdvanced ? param.style?.advanced && !advanced : onlyShowRequired && !required && !advanced) {
+      if (hidesAsAdvanced(param, advanced)) {
         return;
       }
 
+      // validator checks a nested form. Before a save, its own fields check
+      // themselves as they change, so the others it holds stay quiet.
       const validator = (rule: Rule, v: any, callback: (error?: string) => void) => {
+        if (this.registerForm[param.jsonKey] && !this.submitted()) {
+          callback();
+          return;
+        }
         if (this.registerForm[param.jsonKey]) {
           this.registerForm[param.jsonKey].validate((errors: any) => {
             if (errors) {
@@ -702,22 +872,59 @@ class UISchema extends Component<Props, State> {
         }
       };
 
-      let description = param.description;
-      if (description && description.indexOf('http') == -1 && description.indexOf(':') == -1) {
-        description = i18n.t(description);
-      }
-      let label = param.label;
-      if (label) {
-        label = i18n.t(label);
-      }
+      const description = param.description && asWritten(i18n, param.description);
+      const label = param.label && asWritten(i18n, param.label);
+      // descriptionBlock is the field's description, with a Learn more link to
+      // the page its +ui:docs hint names.
+      const docs = docsLink(param.style?.docs);
+      const descriptionBlock = (
+        <Description
+          html={replaceUrl(description || '')}
+          docs={
+            docs && (
+              <a className="ui-schema-docs" href={docs} target="_blank" rel="noopener noreferrer">
+                {i18n.t('Learn more')}
+              </a>
+            )
+          }
+        />
+      );
+      // generated adds the Generate button of a +ui:generate hint to an
+      // input's bound props, writing through the field's own onChange.
+      const generate = param.style?.generate;
+      const generated = (bound: any) =>
+        generatable(generate)
+          ? {
+              ...bound,
+              addonAfter: (
+                <GenerateValue kind={generate} disabled={disableEdit} onValue={(v: string) => bound.onChange(v)} />
+              ),
+            }
+          : bound;
       let initValue = value && value[param.jsonKey];
       if (initValue === undefined) {
         initValue = param.validate?.defaultValue;
       }
-      const disableEdit = immutableLocked(param, mode, this.props.deployed, this.stored);
+      // A field that requires an addon not enabled is disabled, its label
+      // linking to the addon.
+      const needs = paramMissingAddon(param, this.state.enabledAddons, this.props.providedAddons);
+      const disableEdit = !!needs || immutableLocked(param, mode, this.props.deployed, this.stored);
+      // A stored or default value whose choice needs an addon not enabled is
+      // refused, so the form never submits what KubeVela can't run.
+      const choiceRule: Rule = {
+        validator: (rule: Rule, v: any, callback: (error?: string) => void) => {
+          const addon = choiceMissingAddon(param, v, this.state.enabledAddons, this.props.providedAddons);
+          callback(addon ? requiresAddonReason(addon) : undefined);
+        },
+      };
       // An immutable field is disabled when editing, as KubeVela refuses to change
       // it once deployed; a lock beside its label says so on hover.
-      const fieldLabel: React.ReactNode = disableEdit ? (
+      const fieldLabel: React.ReactNode = needs ? (
+        <span className="ui-schema-locked-label">
+          {label}
+          <RequiresAddonNote addon={needs} />
+        </span>
+      ) : disableEdit ? (
         <span className="ui-schema-locked-label">
           {label}
           <Balloon.Tooltip trigger={<AiOutlineLock className="ui-schema-lock" />} align="t">
@@ -727,12 +934,15 @@ class UISchema extends Component<Props, State> {
       ) : (
         label
       );
+      // shownLabel is the label of a widget with no lock of its own.
+      const shownLabel: React.ReactNode = needs ? fieldLabel : label;
       const getGroup = (children?: React.ReactNode) => {
         return (
           <Group
             hasToggleIcon
-            description={description}
-            title={label}
+            description={descriptionBlock}
+            title={shownLabel}
+            disableAddon={!!needs}
             closed={true}
             required={required}
             field={this.form}
@@ -751,23 +961,21 @@ class UISchema extends Component<Props, State> {
         );
       };
 
-      const item = () => {
+      // item draws the param as uiType, its own unless that is one this VelaUX
+      // does not know.
+      const item = (uiType: string = param.uiType): React.ReactNode => {
         if (isOptionsSource(param.style?.optionsFrom)) {
           return (
             <Form.Item
               required={required}
-              labelAlign={inline ? 'inset' : 'left'}
-              label={label}
+              labelAlign="left"
+              label={shownLabel}
               key={param.jsonKey}
-              extra={
-                <div
-                  className="ui-schema-description"
-                  dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                />
-              }
+              extra={descriptionBlock}
             >
               <OptionsFromSelect
                 source={param.style?.optionsFrom || ''}
+                appName={this.props.expressions?.appName}
                 disabled={disableEdit}
                 placeholder={param.style?.placeholder}
                 {...init(param.jsonKey, {
@@ -778,7 +986,20 @@ class UISchema extends Component<Props, State> {
             </Form.Item>
           );
         }
-        switch (param.uiType) {
+        if (isSwitchMap(param)) {
+          return getGroup(
+            <SwitchMap
+              disabled={disableEdit}
+              named={param.subParameters}
+              additional={param.uiType === 'KV' || !!param.additional}
+              {...init(param.jsonKey, {
+                initValue: initValue,
+                rules: convertRule(param.validate),
+              })}
+            />
+          );
+        }
+        switch (uiType) {
           case 'Switch':
             const getDefaultSwitchValue = (validate: any) => {
               if (validate.required === true) {
@@ -788,23 +1009,34 @@ class UISchema extends Component<Props, State> {
             };
             const switchResult = init(param.jsonKey, {
               initValue: initValue || getDefaultSwitchValue(param.validate),
-              rules: convertRule(param.validate),
+              rules: [...convertRule(param.validate), choiceRule],
             });
+            // A switch whose on needs an addon can't be turned on until it is
+            // enabled; one already on can still be turned off.
+            const onNeeds = switchResult.value
+              ? undefined
+              : choiceMissingAddon(param, true, this.state.enabledAddons, this.props.providedAddons);
             return (
               <Form.Item
                 className="switch-container"
                 required={required}
                 key={param.jsonKey}
-                label={<span title={description}>{fieldLabel}</span>}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
+                label={
+                  <span title={description}>
+                    {onNeeds ? (
+                      <span className="ui-schema-locked-label">
+                        {label}
+                        <RequiresAddonNote addon={onNeeds} />
+                      </span>
+                    ) : (
+                      fieldLabel
+                    )}
+                  </span>
                 }
+                extra={descriptionBlock}
               >
                 <Switch
-                  disabled={disableEdit}
+                  disabled={disableEdit || !!onNeeds}
                   id={switchResult.id}
                   onChange={switchResult.onChange}
                   size="medium"
@@ -816,24 +1048,21 @@ class UISchema extends Component<Props, State> {
             return (
               <Form.Item
                 required={required}
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 label={fieldLabel}
                 key={param.jsonKey}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
               >
                 <Input
                   disabled={disableEdit}
                   autoComplete="off"
                   placeholder={param.style?.placeholder}
-                  {...init(param.jsonKey, {
-                    initValue: initValue,
-                    rules: convertRule(param.validate),
-                  })}
+                  {...generated(
+                    init(param.jsonKey, {
+                      initValue: initValue,
+                      rules: convertRule(param.validate),
+                    })
+                  )}
                 />
               </Form.Item>
             );
@@ -841,15 +1070,10 @@ class UISchema extends Component<Props, State> {
             return (
               <Form.Item
                 required={required}
-                labelAlign={inline ? 'inset' : 'left'}
-                label={label}
+                labelAlign="left"
+                label={shownLabel}
                 key={param.jsonKey}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
               >
                 <Select.AutoComplete
                   disabled={disableEdit}
@@ -857,7 +1081,32 @@ class UISchema extends Component<Props, State> {
                   style={{ width: '100%' }}
                   locale={locale().Select}
                   placeholder={param.style?.placeholder}
-                  dataSource={(param.validate?.options || []).map((o) => ({ label: o.label, value: o.value }))}
+                  dataSource={labelledOptions(param, param.validate?.options || []).map((o) => ({
+                    label: o.label,
+                    value: o.value,
+                  }))}
+                  {...init(param.jsonKey, {
+                    initValue: initValue,
+                    rules: convertRule(param.validate),
+                  })}
+                />
+              </Form.Item>
+            );
+          // TextArea is a string written over several lines: a PEM bundle, a
+          // prompt, a template. `+ui:type=TextArea` asks for it.
+          case 'TextArea':
+            return (
+              <Form.Item
+                required={required}
+                labelAlign="left"
+                label={fieldLabel}
+                key={param.jsonKey}
+                extra={descriptionBlock}
+              >
+                <Input.TextArea
+                  disabled={disableEdit}
+                  autoHeight={{ minRows: 4, maxRows: 16 }}
+                  placeholder={param.style?.placeholder}
                   {...init(param.jsonKey, {
                     initValue: initValue,
                     rules: convertRule(param.validate),
@@ -869,24 +1118,21 @@ class UISchema extends Component<Props, State> {
             return (
               <Form.Item
                 required={required}
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 label={fieldLabel}
                 key={param.jsonKey}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
               >
                 <Input
                   disabled={disableEdit}
                   htmlType="password"
                   autoComplete="off"
-                  {...init(param.jsonKey, {
-                    initValue: initValue,
-                    rules: convertRule(param.validate),
-                  })}
+                  {...generated(
+                    init(param.jsonKey, {
+                      initValue: initValue,
+                      rules: convertRule(param.validate),
+                    })
+                  )}
                 />
               </Form.Item>
             );
@@ -894,40 +1140,47 @@ class UISchema extends Component<Props, State> {
             return (
               <Form.Item
                 required={required}
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 label={fieldLabel}
                 key={param.jsonKey}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
               >
-                <Select
-                  disabled={disableEdit}
-                  locale={locale().Select}
-                  {...init(param.jsonKey, {
-                    initValue: initValue,
-                    rules: convertRule(param.validate),
-                  })}
-                  dataSource={param.validate && param.validate.options}
-                />
+                {isInstallWithField(param.jsonKey) ? (
+                  <InstallWithChoice
+                    disabled={disableEdit}
+                    {...init(param.jsonKey, {
+                      initValue: initValue,
+                      rules: convertRule(param.validate),
+                    })}
+                    options={param.validate && param.validate.options}
+                  />
+                ) : (
+                  <Select
+                    disabled={disableEdit}
+                    locale={locale().Select}
+                    {...init(param.jsonKey, {
+                      initValue: initValue,
+                      rules: [...convertRule(param.validate), choiceRule],
+                    })}
+                    dataSource={choiceOptions(
+                      param,
+                      labelledOptions(param, param.validate?.options || []),
+                      this.state.enabledAddons,
+                      this.props.providedAddons || [],
+                      requiresAddonReason
+                    )}
+                  />
+                )}
               </Form.Item>
             );
           case 'Number':
             return (
               <Form.Item
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 required={required}
                 label={fieldLabel}
                 key={param.jsonKey}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
               >
                 <Input
                   disabled={disableEdit}
@@ -968,17 +1221,7 @@ class UISchema extends Component<Props, State> {
             );
           case 'HelmChartSelect':
             return (
-              <Form.Item
-                required={required}
-                label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
-                key={param.jsonKey}
-              >
+              <Form.Item required={required} label={fieldLabel} extra={descriptionBlock} key={param.jsonKey}>
                 <HelmChartSelect
                   disabled={disableEdit}
                   helm={this.props.value}
@@ -997,17 +1240,7 @@ class UISchema extends Component<Props, State> {
             );
           case 'HelmChartVersionSelect':
             return (
-              <Form.Item
-                required={required}
-                label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
-                key={param.jsonKey}
-              >
+              <Form.Item required={required} label={fieldLabel} extra={descriptionBlock} key={param.jsonKey}>
                 <HelmChartVersionSelect
                   disabled={disableEdit}
                   helm={this.props.value}
@@ -1026,17 +1259,7 @@ class UISchema extends Component<Props, State> {
             );
           case 'HelmRepoSelect':
             return (
-              <Form.Item
-                required={required}
-                label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
-                key={param.jsonKey}
-              >
+              <Form.Item required={required} label={fieldLabel} extra={descriptionBlock} key={param.jsonKey}>
                 <HelmRepoSelect
                   disabled={disableEdit}
                   helm={this.props.value}
@@ -1109,15 +1332,10 @@ class UISchema extends Component<Props, State> {
           case 'SecretSelect':
             return (
               <Form.Item
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1137,14 +1355,9 @@ class UISchema extends Component<Props, State> {
             return (
               <Form.Item
                 required={required}
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1163,12 +1376,7 @@ class UISchema extends Component<Props, State> {
               <Form.Item
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1192,12 +1400,7 @@ class UISchema extends Component<Props, State> {
               <Form.Item
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1216,17 +1419,68 @@ class UISchema extends Component<Props, State> {
                 />
               </Form.Item>
             );
+          case 'CPU':
+          case 'Memory':
+            const kind = param.uiType === 'CPU' ? 'cpu' : 'memory';
+            return (
+              <Form.Item
+                required={required}
+                labelAlign="left"
+                label={fieldLabel}
+                extra={descriptionBlock}
+                key={param.jsonKey}
+              >
+                <QuantityInput
+                  kind={kind}
+                  disabled={disableEdit}
+                  placeholder={param.style?.placeholder}
+                  {...init(param.jsonKey, {
+                    initValue: initValue,
+                    rules: [
+                      ...(required ? [{ required: true, message: 'This field is required.' }] : []),
+                      {
+                        validator: (rule: Rule, v: any, callback: (error?: string) => void) =>
+                          callback(checkQuantity(v, kind)),
+                      },
+                    ],
+                  })}
+                />
+              </Form.Item>
+            );
+          case 'Duration':
+          case 'Cron':
+            const scheduleKind = param.uiType === 'Cron' ? 'cron' : 'duration';
+            return (
+              <Form.Item
+                required={required}
+                labelAlign="left"
+                label={fieldLabel}
+                extra={descriptionBlock}
+                key={param.jsonKey}
+              >
+                <ScheduleInput
+                  kind={scheduleKind}
+                  disabled={disableEdit}
+                  placeholder={param.style?.placeholder}
+                  {...init(param.jsonKey, {
+                    initValue: initValue,
+                    rules: [
+                      ...convertRule(param.validate),
+                      {
+                        validator: (rule: Rule, v: any, callback: (error?: string) => void) =>
+                          callback(scheduleKind === 'cron' ? checkCron(v) : checkDuration(v)),
+                      },
+                    ],
+                  })}
+                />
+              </Form.Item>
+            );
           case 'DiskNumber':
             return (
               <Form.Item
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1247,12 +1501,14 @@ class UISchema extends Component<Props, State> {
             );
           case 'Group':
             if (param.subParameters && param.subParameters.length > 0) {
+              const oneOf = this.oneOfOption(param);
               return (
                 <Group
                   key={param.jsonKey}
                   hasToggleIcon
-                  description={<div dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }} />}
-                  title={label}
+                  description={descriptionBlock}
+                  title={shownLabel}
+                  disableAddon={!!needs}
                   closed={true}
                   required={required}
                   emptyValue={{}}
@@ -1265,7 +1521,9 @@ class UISchema extends Component<Props, State> {
                     }
                   }}
                 >
+                  {oneOf && this.oneOfChooser(param, oneOf, disableEdit)}
                   <UISchema
+                    key={oneOf ? `${param.jsonKey}-${oneOf.label}` : param.jsonKey}
                     {...init(param.jsonKey, {
                       initValue: initValue,
                       rules: [
@@ -1281,9 +1539,14 @@ class UISchema extends Component<Props, State> {
                       this.childInvalid[param.jsonKey] = !valid;
                       this.reportValidity();
                     }}
-                    uiSchema={param.subParameters}
+                    uiSchema={
+                      oneOf
+                        ? optionParams(param.subParameters, oneOf, param.subParameterGroupOption || [])
+                        : param.subParameters
+                    }
                     parentScope={this.scope()}
                     expressions={this.props.expressions}
+                    providedAddons={this.props.providedAddons}
                     mode={this.props.mode}
                     deployed={this.props.deployed}
                   />
@@ -1320,7 +1583,19 @@ class UISchema extends Component<Props, State> {
                 />
               );
             }
-            return <div />;
+            // Items without fields of their own are maps, such as
+            // [...{[string]: string}]: one set of key-value rows each.
+            return getGroup(
+              <KVList
+                key={param.jsonKey}
+                disabled={disableEdit}
+                additionalParameter={param.additionalParameter}
+                {...init(param.jsonKey, {
+                  initValue: initValue,
+                  rules: convertRule(param.validate),
+                })}
+              />
+            );
           case 'StructMap':
             if (param.subParameters && param.subParameters.length > 0) {
               return getGroup(
@@ -1350,10 +1625,10 @@ class UISchema extends Component<Props, State> {
             return <div />;
           case 'Ignore':
             if (param.subParameters && param.subParameters.length > 0) {
-              const itemCount = param.subParameters?.filter((p) => !p.disable).length || 1;
               return (
                 <UISchema
                   uiSchema={param.subParameters}
+                  providedAddons={this.props.providedAddons}
                   registerForm={(form: Field) => {
                     this.onRegisterForm(param.jsonKey, form);
                   }}
@@ -1362,7 +1637,6 @@ class UISchema extends Component<Props, State> {
                     this.reportValidity();
                   }}
                   inline={inline}
-                  maxColSpan={24 / itemCount}
                   parentScope={this.scope()}
                   expressions={this.props.expressions}
                   {...init(param.jsonKey, {
@@ -1384,12 +1658,7 @@ class UISchema extends Component<Props, State> {
               <Form.Item
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1406,18 +1675,41 @@ class UISchema extends Component<Props, State> {
                 />
               </Form.Item>
             );
+          case 'YAML':
+            return (
+              <Form.Item
+                required={required}
+                label={fieldLabel}
+                extra={descriptionBlock}
+                disabled={disableEdit}
+                key={param.jsonKey}
+              >
+                <YAMLCode
+                  disabled={disableEdit}
+                  onError={(error) => {
+                    this.yamlErrors[param.jsonKey] = error;
+                  }}
+                  {...init(param.jsonKey, {
+                    initValue: initValue,
+                    rules: [
+                      ...convertRule(param.validate),
+                      {
+                        validator: (rule: Rule, v: any, callback: (error?: string) => void) => {
+                          callback(this.yamlErrors[param.jsonKey] ? 'Fix the YAML above to save it.' : undefined);
+                        },
+                      },
+                    ],
+                  })}
+                />
+              </Form.Item>
+            );
           case 'PolicySelect':
             return (
               <Form.Item
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1433,15 +1725,10 @@ class UISchema extends Component<Props, State> {
           case 'ComponentSelect':
             return (
               <Form.Item
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1457,15 +1744,10 @@ class UISchema extends Component<Props, State> {
           case 'ComponentPatches':
             return (
               <Form.Item
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1488,15 +1770,10 @@ class UISchema extends Component<Props, State> {
           case 'CertBase64':
             return (
               <Form.Item
-                labelAlign={inline ? 'inset' : 'left'}
+                labelAlign="left"
                 required={required}
                 label={fieldLabel}
-                extra={
-                  <div
-                    className="ui-schema-description"
-                    dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-                  />
-                }
+                extra={descriptionBlock}
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
@@ -1510,30 +1787,21 @@ class UISchema extends Component<Props, State> {
               </Form.Item>
             );
           default:
-            return;
+            if (uiType !== param.uiType) {
+              return;
+            }
+            return item(fallbackUIType(param, initValue));
         }
       };
-      let colSpan = 24;
-      if (maxColSpan) {
-        colSpan = maxColSpan;
-      }
-      if (param.style?.colSpan) {
-        colSpan = param.style?.colSpan;
-      }
-      const expressible = this.expressible(param);
+      const expressible = !needs && this.expressible(param);
       const inExpression = this.inExpressionMode(param, initValue);
       const expressionItem = () => (
         <Form.Item
           required={required}
-          labelAlign={inline ? 'inset' : 'left'}
-          label={label}
+          labelAlign="left"
+          label={shownLabel}
           key={param.jsonKey}
-          extra={
-            <div
-              className="ui-schema-description"
-              dangerouslySetInnerHTML={{ __html: replaceUrl(description || '') }}
-            />
-          }
+          extra={descriptionBlock}
         >
           <ExpressionEditor
             appName={this.props.expressions?.appName || ''}
@@ -1566,11 +1834,11 @@ class UISchema extends Component<Props, State> {
         </Form.Item>
       );
       return (
-        <Col
+        <div
           key={param.jsonKey}
-          span={colSpan}
-          style={{ padding: '0 4px' }}
-          className={expressible ? 'ui-schema-expressible' : undefined}
+          className={`ui-schema-field ${isShort(param) ? 'ui-schema-short' : 'ui-schema-wide'}${
+            expressible ? ' ui-schema-expressible' : ''
+          }`}
           data-param={param.jsonKey}
         >
           {expressible && (
@@ -1583,20 +1851,23 @@ class UISchema extends Component<Props, State> {
             </span>
           )}
           {inExpression ? expressionItem() : item()}
-        </Col>
+        </div>
       );
     });
-    const showAdvancedButton =
-      explicitAdvanced || couldBeDisabledParamCount != couldShowParamCount || requiredParamCount === 0;
+    const tabs = this.tabbed() ? formTabs(uiSchema.filter((param, i) => !!items[i])) : [];
     return (
-      <Form field={this.form} className="ui-schema-container">
-        <If condition={disableRenderRow}>{items}</If>
-        <If condition={!disableRenderRow}>
-          {this.expressionsToggle()}
-          <Row wrap={true}>{this.inSections(uiSchema, items)}</Row>
-          <If condition={onlyShowRequired || explicitAdvanced}>
-            <Divider />
-            <If condition={showAdvancedButton}>
+      <FormFrameContext.Provider value={{ nested: true, submitted: this.submitted() }}>
+        <Form field={this.form} className="ui-schema-container">
+          <If condition={disableRenderRow}>{items}</If>
+          <If condition={!disableRenderRow}>
+            {this.expressionsToggle()}
+            {tabs.length > 0 ? (
+              this.inTabs(uiSchema, items, tabs)
+            ) : (
+              <div className="ui-schema-grid">{this.inSections(uiSchema, items)}</div>
+            )}
+            <If condition={hasAdvanced}>
+              <Divider />
               <div className="ui-schema-advanced-toggle">
                 <Switch onChange={this.onChangeAdvanced} size="small" checked={advanced} />
                 <span className="ui-schema-advanced-label">
@@ -1605,8 +1876,8 @@ class UISchema extends Component<Props, State> {
               </div>
             </If>
           </If>
-        </If>
-      </Form>
+        </Form>
+      </FormFrameContext.Provider>
     );
   }
 }

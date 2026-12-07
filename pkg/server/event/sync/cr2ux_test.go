@@ -165,6 +165,19 @@ var _ = Describe("Test CR convert to ux", func() {
 		Expect(err).Should(BeNil())
 		Expect(got.Labels[model.LabelSyncAddon]).Should(Equal("fluxcd"))
 
+		By("the application an addon's crate installs through, which the addon's application owns, is the addon's too")
+		crateApp := &v1beta1.Application{}
+		Expect(common2.ReadYamlToObject("testdata/test-app2.yaml", crateApp)).Should(BeNil())
+		crateApp.Name = "crate-fluxcd"
+		crateApp.Namespace = types.DefaultKubeVelaNS
+		crateApp.Labels = map[string]string{oam.LabelAddonName: "fluxcd", oam.LabelOwnerName: "addon-fluxcd"}
+		Expect(cr2ux.AddOrUpdate(context.Background(), crateApp)).Should(BeNil())
+		got, _, err = cr2ux.getApp(context.Background(), crateApp.Name, crateApp.Namespace)
+		Expect(err).Should(BeNil())
+		Expect(got.Labels[model.LabelSyncAddon]).Should(Equal("fluxcd"))
+		Expect(got.Labels[types.LabelSourceOfTruth]).Should(Equal(types.FromInner))
+		Expect(got.Project).ShouldNot(Equal(model.DefaultInitName))
+
 		plain := &v1beta1.Application{}
 		Expect(common2.ReadYamlToObject("testdata/test-app2.yaml", plain)).Should(BeNil())
 		plain.Name = "not-an-addon"
@@ -173,6 +186,42 @@ var _ = Describe("Test CR convert to ux", func() {
 		got, _, err = cr2ux.getApp(context.Background(), plain.Name, plain.Namespace)
 		Expect(err).Should(BeNil())
 		Expect(got.Labels).ShouldNot(HaveKey(model.LabelSyncAddon))
+	})
+
+	It("Test an application synced as a user's moves to its addon's project", func() {
+		for _, name := range []string{dbNamespace, types.DefaultKubeVelaNS} {
+			ns := corev1.Namespace{}
+			ns.Name = name
+			Expect(k8sClient.Create(context.TODO(), &ns)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+		crateApp := &v1beta1.Application{}
+		Expect(common2.ReadYamlToObject("testdata/test-app2.yaml", crateApp)).Should(BeNil())
+		crateApp.Name = "crate-kserve"
+		crateApp.Namespace = types.DefaultKubeVelaNS
+		Expect(cr2ux.AddOrUpdate(context.Background(), crateApp)).Should(BeNil())
+		got, _, err := cr2ux.getApp(context.Background(), crateApp.Name, crateApp.Namespace)
+		Expect(err).Should(BeNil())
+		Expect(got.Project).Should(Equal(model.DefaultInitName))
+
+		crateApp.Labels = map[string]string{oam.LabelAddonName: "kserve", oam.LabelOwnerName: "addon-kserve"}
+		Expect(cr2ux.AddOrUpdate(context.Background(), crateApp)).Should(BeNil())
+		got, _, err = cr2ux.getApp(context.Background(), crateApp.Name, crateApp.Namespace)
+		Expect(err).Should(BeNil())
+		Expect(got.Labels[model.LabelSyncAddon]).Should(Equal("kserve"))
+		Expect(got.Labels[types.LabelSourceOfTruth]).Should(Equal(types.FromInner))
+	})
+
+	It("Test another application's workflow record of the same name doesn't stop a sync", func() {
+		ctx := context.Background()
+		Expect(cr2ux.ds.Add(ctx, &model.WorkflowRecord{Name: "addon-shared-1", AppPrimaryKey: "addon-kserve", WorkflowName: "workflow-system"})).Should(BeNil())
+		dsApp := &DataStoreApp{
+			AppMeta: &model.Application{Name: "crate-kserve"},
+			Record:  &model.WorkflowRecord{Name: "addon-shared-1", AppPrimaryKey: "crate-kserve", WorkflowName: "workflow-system"},
+		}
+		Expect(StoreWorkflowRecord(ctx, dsApp, cr2ux.ds)).Should(BeNil())
+		kept := &model.WorkflowRecord{Name: "addon-shared-1"}
+		Expect(cr2ux.ds.Get(ctx, kept)).Should(BeNil())
+		Expect(kept.AppPrimaryKey).Should(Equal("addon-kserve"), "the record already stored is kept")
 	})
 
 	It("Test app updated and delete app", func() {

@@ -185,7 +185,7 @@ func (dt *targetServiceImpl) CreateTarget(ctx context.Context, req apisv1.Create
 		req.Cluster = &apisv1.ClusterTarget{ClusterName: multicluster.ClusterLocalName, Namespace: req.Name}
 	}
 	target := convertCreateReqToTargetModel(req)
-	createTargetCtx := utils.WithProject(ctx, "")
+	createTargetCtx := utils.AsVelaUXAdmin(ctx)
 	if err := repository.CreateTargetNamespace(createTargetCtx, dt.K8sClient, req.Cluster.ClusterName, req.Cluster.Namespace, req.Name); err != nil {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func (dt *targetServiceImpl) UpdateTarget(ctx context.Context, target *model.Tar
 		return nil, err
 	}
 	// Compatible with historical data, if the existing Target has not been authorized, perform an update action.
-	updateCtx := utils.WithProject(ctx, "")
+	updateCtx := utils.AsVelaUXAdmin(ctx)
 	if err := managePrivilegesForTarget(updateCtx, dt.K8sClient, targetModel, false); err != nil {
 		return nil, err
 	}
@@ -285,6 +285,7 @@ func (dt *targetServiceImpl) convertFromTargetModel(ctx context.Context, target 
 
 // managePrivilegesForTarget grant or revoke privileges for target
 func managePrivilegesForTarget(ctx context.Context, cli client.Client, target *model.Target, revoke bool) error {
+	ctx = utils.AsVelaUXAdmin(ctx)
 	if target.Cluster == nil {
 		return nil
 	}

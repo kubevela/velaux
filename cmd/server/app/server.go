@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/kubevela/pkg/util/profiling"
 
@@ -108,13 +109,15 @@ func Run(s *options.ServerRunOptions) error {
 	// Force set to false, this is useful for the dry-run API.
 	color.NoColor = false
 
-	errChan := make(chan error)
+	errChan := make(chan error, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	go profiling.StartProfilingServer(errChan)
 
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		if err := run(ctx, s, errChan); err != nil {
 			errChan <- fmt.Errorf("failed to run apiserver: %w", err)
 		}
@@ -122,15 +125,29 @@ func Run(s *options.ServerRunOptions) error {
 	var term = make(chan os.Signal, 1)
 	signal.Notify(term, os.Interrupt, syscall.SIGTERM)
 
-	select {
-	case <-term:
-		klog.Infof("Received SIGTERM, exiting gracefully...")
-	case err := <-errChan:
-		klog.Errorf("Received an error: %s, exiting gracefully...", err.Error())
+	if err := awaitShutdown(term, errChan, cancel, stopped, 25*time.Second); err != nil {
 		return err
 	}
 	klog.Infof("See you next time!")
 	return nil
+}
+
+// awaitShutdown waits for a signal or a server error. On a signal it stops the
+// server and waits up to grace for requests under way to be answered.
+func awaitShutdown(term <-chan os.Signal, errs <-chan error, cancel func(), stopped <-chan struct{}, grace time.Duration) error {
+	select {
+	case <-term:
+		klog.Infof("Received SIGTERM, exiting gracefully...")
+		cancel()
+		select {
+		case <-stopped:
+		case <-time.After(grace):
+		}
+		return nil
+	case err := <-errs:
+		klog.Errorf("Received an error: %s, exiting gracefully...", err.Error())
+		return err
+	}
 }
 
 func run(ctx context.Context, s *options.ServerRunOptions, errChan chan error) error {

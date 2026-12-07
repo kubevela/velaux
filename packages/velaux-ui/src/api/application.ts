@@ -13,9 +13,11 @@ import type {
 } from '@velaux/data';
 import { scopeParams } from '../components/WorkflowStudio/step-scope';
 import { getDomain } from '../utils/common';
+import { typeKey } from '../utils/definitionType';
 
 import { application, expressions } from './productionLink';
 import { post, get, rdelete, put } from './request';
+import { renamedComponent } from '../utils/redirects';
 
 interface TraitQuery {
   appName: string;
@@ -182,12 +184,12 @@ export function createTrait(params: Trait, query: TraitQuery) {
 
 export function updateTrait(params: Trait, query: TraitQuery) {
   const { appName, componentName, traitType } = query;
-  return put(`${url}/${appName}/components/${componentName}/traits/${traitType}`, params).then((res) => res);
+  return put(`${url}/${appName}/components/${componentName}/traits/${typeKey(traitType)}`, params).then((res) => res);
 }
 
 export function deleteTrait(query: TraitQuery) {
   const { appName, componentName, traitType } = query;
-  return rdelete(`${url}/${appName}/components/${componentName}/traits/${traitType}`, {}).then((res) => res);
+  return rdelete(`${url}/${appName}/components/${componentName}/traits/${typeKey(traitType)}`, {}).then((res) => res);
 }
 
 export function listRevisions(query: ListRevisionQuery) {
@@ -225,6 +227,12 @@ export function getApplicationEnvRecords(params: {
       page: params.page || 1,
     },
   }).then((res) => res);
+}
+
+// renameComponentType renames a component's type to the definition replacing it,
+// keeping its properties.
+export function renameComponentType(appName: string, componentName: string, to: string) {
+  return put(`${url}/${appName}/components/${componentName}`, renamedComponent(to)).then((res) => res);
 }
 
 export function updateComponentProperties(

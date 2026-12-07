@@ -34,6 +34,24 @@ describe('terminology', () => {
     expect(applyTerminology('', terms)).to.equal('');
   });
 
+  it('skips a term without a singular or plural, rather than throwing', () => {
+    const partial = {
+      Cluster: { singular: '', plural: 'Regions' },
+      Environment: { singular: 'Stage', plural: '' },
+      Application: { singular: 'Service', plural: 'Services' },
+    };
+    expect(applyTerminology('Cluster', partial)).to.equal('Cluster');
+    expect(applyTerminology('Clusters', partial)).to.equal('Regions');
+    expect(applyTerminology('Environments', partial)).to.equal('Environments');
+    expect(applyTerminology('environment', partial)).to.equal('stage');
+    expect(applyTerminology('Applications', partial)).to.equal('Services');
+  });
+
+  it('skips a term that is not a term at all', () => {
+    const odd = { '': { singular: 'X', plural: 'Xs' }, Cluster: null } as any;
+    expect(applyTerminology('Clusters, status', odd)).to.equal('Clusters, status');
+  });
+
   it('derives the plural the UI writes', () => {
     expect(pluralOf('Application')).to.equal('Applications');
     expect(pluralOf('Policy')).to.equal('Policies');

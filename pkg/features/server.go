@@ -30,18 +30,23 @@ var (
 )
 
 const (
-	// APIServerEnableImpersonation whether to enable impersonation for APIServer
+	// APIServerEnableImpersonation makes requests on behalf of a user run as that user, so the hub enforces their RBAC
 	APIServerEnableImpersonation featuregate.Feature = "EnableImpersonation"
 	// APIServerEnableAdminImpersonation whether to disable User admin impersonation for APIServer
 	APIServerEnableAdminImpersonation featuregate.Feature = "EnableAdminImpersonation"
 	// APIServerEnableCacheJSFile whether to cache the JS file to memory
 	APIServerEnableCacheJSFile featuregate.Feature = "EnableCacheJSFile"
+	// APIServerEnableRollouts offers Rollouts, which is experimental: on a Global
+	// Portal, rollouts, their watches, registries and path, and on a hub, the
+	// installs rollouts make. An admin still switches it on in settings.
+	APIServerEnableRollouts featuregate.Feature = "EnableRollouts"
 )
 
 func init() {
 	runtime.Must(APIServerMutableFeatureGate.Add(map[featuregate.Feature]featuregate.FeatureSpec{
-		APIServerEnableImpersonation:      {Default: false, PreRelease: featuregate.Alpha},
+		APIServerEnableImpersonation:      {Default: true, PreRelease: featuregate.Beta},
 		APIServerEnableAdminImpersonation: {Default: true, PreRelease: featuregate.Alpha},
 		APIServerEnableCacheJSFile:        {Default: false, PreRelease: featuregate.Alpha},
+		APIServerEnableRollouts:           {Default: false, PreRelease: featuregate.Alpha},
 	}))
 }

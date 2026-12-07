@@ -21,19 +21,25 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 
 	"golang.org/x/crypto/bcrypt"
 	"helm.sh/helm/v3/pkg/time"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/client-go/util/retry"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	pkgUtils "github.com/oam-dev/kubevela/pkg/utils"
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
+	"github.com/kubevela/velaux/pkg/server/domain/repository"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	"github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
@@ -52,6 +58,9 @@ type UserService interface {
 	EnableUser(ctx context.Context, user *model.User) error
 	DetailLoginUserInfo(ctx context.Context) (*apisv1.LoginUserInfoResponse, error)
 	UpdateUserLoginTime(ctx context.Context, user *model.User) error
+	// GetOrCreateActingUser is the user a service key acts as, created with no
+	// roles the first time, so it sees nothing until an admin grants it access.
+	GetOrCreateActingUser(ctx context.Context, username string) (*model.User, error)
 }
 
 type userServiceImpl struct {
@@ -62,11 +71,79 @@ type userServiceImpl struct {
 	SysService     SystemInfoService   `inject:""`
 	TargetService  TargetService       `inject:""`
 	EnvService     EnvService          `inject:""`
+	// Portal is set when this VelaUX is a portal, where projects live on the hubs.
+	Portal bool
+	// Identity holds the sign-ins a portal keeps to prove who users are to hubs.
+	Identity PortalIdentityService `inject:""`
+	// initAdminSecret is the namespace/name of a Secret the first admin is
+	// made from at start-up, instead of by the first visitor.
+	initAdminSecret string
+	// login is the sign-in the install sets; with SSO the first admin comes
+	// from the identity provider.
+	login string
 }
 
 // NewUserService new User service
-func NewUserService() UserService {
-	return &userServiceImpl{}
+func NewUserService(initAdminSecret, login string) UserService {
+	return &userServiceImpl{initAdminSecret: initAdminSecret, login: login}
+}
+
+// Init makes the first admin from the init admin Secret, when there is one
+// and no user yet. A Secret that cannot be read or used is logged, and VelaUX
+// starts with no admin rather than offering the account to the first visitor.
+func (u *userServiceImpl) Init(ctx context.Context) error {
+	if u.initAdminSecret == "" {
+		return nil
+	}
+	users, err := u.Store.List(ctx, &model.User{}, nil)
+	if err != nil || people(users) > 0 {
+		return err
+	}
+	req, err := u.readInitAdminSecret(ctx)
+	if err == nil {
+		err = u.makeFirstAdmin(ctx, req)
+	}
+	if err != nil {
+		klog.Errorf("the first admin is not made from the Secret %s, and no one can set one up until it is fixed and VelaUX restarted: %v", u.initAdminSecret, err)
+	}
+	return nil
+}
+
+// readInitAdminSecret is the first admin the init admin Secret describes,
+// in its keys username, password and email.
+func (u *userServiceImpl) readInitAdminSecret(ctx context.Context) (apisv1.InitAdminRequest, error) {
+	ns, name, ok := strings.Cut(u.initAdminSecret, "/")
+	if !ok {
+		return apisv1.InitAdminRequest{}, fmt.Errorf("%q is not namespace/name", u.initAdminSecret)
+	}
+	secret := &corev1.Secret{}
+	if err := u.K8sClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, secret); err != nil {
+		return apisv1.InitAdminRequest{}, err
+	}
+	req := apisv1.InitAdminRequest{Name: string(secret.Data["username"]), Password: string(secret.Data["password"]), Email: string(secret.Data["email"])}
+	switch {
+	case !utils.IsValidName(req.Name):
+		return req, fmt.Errorf("username %q is not a valid user name", req.Name)
+	case !utils.IsValidPassword(req.Password):
+		return req, fmt.Errorf("password must be 8 to 16 characters with a letter and a number")
+	case !utils.IsValidEmail(req.Email):
+		return req, fmt.Errorf("email %q is not a valid address", req.Email)
+	}
+	return req, nil
+}
+
+// people counts the users who could be the first admin: not service
+// accounts, made by the install or a portal before any person, and not those
+// a hub made with no roles when they came through its portal until they are
+// given one.
+func people(users []datastore.Entity) int {
+	n := 0
+	for _, e := range users {
+		if u := e.(*model.User); !u.Service && (!u.ViaPortal || len(u.UserRoles) > 0) {
+			n++
+		}
+	}
+	return n
 }
 
 // AdminConfigured check if admin user is initialized
@@ -75,7 +152,10 @@ func (u *userServiceImpl) AdminConfigured(ctx context.Context) (apisv1.AdminConf
 	if err != nil {
 		return apisv1.AdminConfiguredResponse{Configured: true}, err
 	}
-	if len(users) == 0 {
+	// With an init admin Secret or an SSO install, the first admin only ever
+	// comes from the Secret or the identity provider.
+	ssoInstall := u.login == LoginDex || u.login == LoginSSOOnly
+	if people(users) == 0 && u.initAdminSecret == "" && !ssoInstall {
 		return apisv1.AdminConfiguredResponse{Configured: false}, nil
 	}
 	return apisv1.AdminConfiguredResponse{Configured: true}, nil
@@ -90,7 +170,15 @@ func (u *userServiceImpl) InitAdmin(ctx context.Context, req apisv1.InitAdminReq
 	if preCheck.Configured {
 		return apisv1.InitAdminResponse{}, bcode.ErrAdminAlreadyConfigured
 	}
+	if err := u.makeFirstAdmin(ctx, req); err != nil {
+		return apisv1.InitAdminResponse{}, err
+	}
+	return apisv1.InitAdminResponse{Success: true}, nil
+}
 
+// makeFirstAdmin makes the admin user, and the default project, target and
+// env they own.
+func (u *userServiceImpl) makeFirstAdmin(ctx context.Context, req apisv1.InitAdminRequest) error {
 	createUserRequest := apisv1.CreateUserRequest{
 		Name:     req.Name,
 		Password: req.Password,
@@ -98,17 +186,19 @@ func (u *userServiceImpl) InitAdmin(ctx context.Context, req apisv1.InitAdminReq
 		Roles:    []string{AdminRole},
 		Alias:    model.DefaultAdminUserAlias,
 	}
-	if _, err = u.CreateUser(ctx, createUserRequest); err != nil {
-		return apisv1.InitAdminResponse{}, err
+	if _, err := u.CreateUser(ctx, createUserRequest); err != nil {
+		return err
 	}
 	klog.Info("first admin user initialized")
-	if err = u.InitDefaultProjectEnvTarget(ctx, model.DefaultInitNamespace, req.Name); err != nil {
-		return apisv1.InitAdminResponse{}, err
-	}
-	return apisv1.InitAdminResponse{Success: true}, nil
+	return u.InitDefaultProjectEnvTarget(ctx, model.DefaultInitNamespace, req.Name)
 }
 
+// InitDefaultProjectEnvTarget gives adminUser the default project, target and
+// env. A portal has none: projects live on its hubs.
 func (u *userServiceImpl) InitDefaultProjectEnvTarget(ctx context.Context, defaultNamespace string, adminUser string) error {
+	if u.Portal {
+		return nil
+	}
 	var project = model.Project{}
 	entities, err := u.Store.List(ctx, &project, &datastore.ListOptions{FilterOptions: datastore.FilterOptions{}})
 	if err != nil {
@@ -270,7 +360,58 @@ func (u *userServiceImpl) GenerateUserProjects(ctx context.Context, user *model.
 }
 
 // DeleteUser delete user
+// canSignInAsAdmin is whether user is an enabled admin who can still sign in:
+// with password sign-in off, only through SSO.
+func canSignInAsAdmin(user *model.User, ssoOnly bool) bool {
+	if user.Disabled || !user.IsAdmin() {
+		return false
+	}
+	return !ssoOnly || strings.HasPrefix(user.SignIn, "sso:")
+}
+
+// signInAdmins counts the admins who can sign in, by canSignInAsAdmin.
+func signInAdmins(ctx context.Context, store datastore.DataStore, ssoOnly bool) (map[string]bool, error) {
+	admins, err := repository.ListAdminUsers(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]bool{}
+	for _, a := range admins {
+		if canSignInAsAdmin(a, ssoOnly) {
+			names[a.Name] = true
+		}
+	}
+	return names, nil
+}
+
+// keepAnAdmin refuses a change that leaves no admin able to sign in, when
+// user is the only one who still can.
+func (u *userServiceImpl) keepAnAdmin(ctx context.Context, user *model.User) error {
+	info, err := u.SysService.Get(ctx)
+	if err != nil {
+		return err
+	}
+	admins, err := signInAdmins(ctx, u.Store, info.SSOOnly)
+	if err != nil {
+		return err
+	}
+	if admins[user.Name] && len(admins) == 1 {
+		return bcode.ErrLastAdmin
+	}
+	return nil
+}
+
 func (u *userServiceImpl) DeleteUser(ctx context.Context, username string) error {
+	user, err := u.GetUser(ctx, username)
+	if err != nil {
+		return err
+	}
+	if user.Installed && !user.RetiredByInstall {
+		return bcode.ErrUserInstalled
+	}
+	if err := u.keepAnAdmin(ctx, user); err != nil {
+		return err
+	}
 	pUser := &model.ProjectUser{
 		Username: username,
 	}
@@ -289,6 +430,9 @@ func (u *userServiceImpl) DeleteUser(ctx context.Context, username string) error
 		klog.Errorf("failed to delete user %s %v", pkgUtils.Sanitize(username), err.Error())
 		return err
 	}
+	if u.Identity != nil {
+		return u.Identity.ForgetLogin(ctx, username)
+	}
 	return nil
 }
 
@@ -297,6 +441,9 @@ func (u *userServiceImpl) CreateUser(ctx context.Context, req apisv1.CreateUserR
 	sysInfo, err := u.SysService.Get(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if req.Service {
+		return u.createServiceAccount(ctx, req)
 	}
 	if sysInfo.LoginType == model.LoginTypeDex {
 		return nil, bcode.ErrUserCannotModified
@@ -307,6 +454,10 @@ func (u *userServiceImpl) CreateUser(ctx context.Context, req apisv1.CreateUserR
 	}
 
 	// TODO: validate the roles, they must be platform roles
+	limit, err := callLimit(req.CallLimit)
+	if err != nil {
+		return nil, err
+	}
 	user := &model.User{
 		Name:      req.Name,
 		Alias:     req.Alias,
@@ -314,7 +465,25 @@ func (u *userServiceImpl) CreateUser(ctx context.Context, req apisv1.CreateUserR
 		UserRoles: req.Roles,
 		Password:  hash,
 		Disabled:  false,
+		CallLimit: limit,
 	}
+	if err := u.Store.Add(ctx, user); err != nil {
+		return nil, err
+	}
+	return convertUserBase(user), nil
+}
+
+// createServiceAccount makes a service account: no password or email, as it
+// never signs in, so it may be made whichever way people sign in.
+func (u *userServiceImpl) createServiceAccount(ctx context.Context, req apisv1.CreateUserRequest) (*apisv1.UserBase, error) {
+	if req.Password != "" || req.Email != "" {
+		return nil, bcode.ErrServiceAccountSignIn
+	}
+	limit, err := callLimit(req.CallLimit)
+	if err != nil {
+		return nil, err
+	}
+	user := &model.User{Name: req.Name, Alias: req.Alias, UserRoles: req.Roles, Service: true, CallLimit: limit}
 	if err := u.Store.Add(ctx, user); err != nil {
 		return nil, err
 	}
@@ -323,6 +492,19 @@ func (u *userServiceImpl) CreateUser(ctx context.Context, req apisv1.CreateUserR
 
 // UpdateUser update user
 func (u *userServiceImpl) UpdateUser(ctx context.Context, user *model.User, req apisv1.UpdateUserRequest) (*apisv1.UserBase, error) {
+	if user.Service && (req.Password != "" || req.Email != "") {
+		return nil, bcode.ErrServiceAccountSignIn
+	}
+	switch {
+	case req.DefaultCallLimit:
+		user.CallLimit = nil
+	case req.CallLimit != nil:
+		limit, err := callLimit(req.CallLimit)
+		if err != nil {
+			return nil, err
+		}
+		user.CallLimit = limit
+	}
 	sysInfo, err := u.SysService.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -350,6 +532,11 @@ func (u *userServiceImpl) UpdateUser(ctx context.Context, user *model.User, req 
 
 	// TODO: validate the roles, they must be platform roles
 	if req.Roles != nil {
+		if !slices.Contains(*req.Roles, AdminRole) {
+			if err := u.keepAnAdmin(ctx, user); err != nil {
+				return nil, err
+			}
+		}
 		if !sameRoles(user.UserRoles, *req.Roles) {
 			user.TokenGeneration++
 		}
@@ -419,6 +606,9 @@ func (u *userServiceImpl) DisableUser(ctx context.Context, user *model.User) err
 	if user.Disabled {
 		return bcode.ErrUserAlreadyDisabled
 	}
+	if err := u.keepAnAdmin(ctx, user); err != nil {
+		return err
+	}
 	user.Disabled = true
 	user.TokenGeneration++
 	return u.Store.Put(ctx, user)
@@ -433,10 +623,25 @@ func (u *userServiceImpl) EnableUser(ctx context.Context, user *model.User) erro
 	return u.Store.Put(ctx, user)
 }
 
-// UpdateUserLoginTime update user login time
+// UpdateUserLoginTime records that user signed in now, the way user.SignIn
+// says, on the stored user read again, and leaves user as stored. Only those
+// two fields are written, so a sign-in keeps what changed since user was read,
+// such as a sign-out raising the token generation. A write that races another,
+// as two sessions of one user signing in at once do, is tried again.
 func (u *userServiceImpl) UpdateUserLoginTime(ctx context.Context, user *model.User) error {
-	user.LastLoginTime = time.Now().Time
-	return u.Store.Put(ctx, user)
+	signedIn := time.Now().Time
+	return retry.OnError(retry.DefaultRetry, apierrors.IsConflict, func() error {
+		stored := &model.User{Name: user.Name}
+		if err := u.Store.Get(ctx, stored); err != nil {
+			return err
+		}
+		stored.LastLoginTime, stored.SignIn = signedIn, user.SignIn
+		if err := u.Store.Put(ctx, stored); err != nil {
+			return err
+		}
+		*user = *stored
+		return nil
+	})
 }
 
 // DetailLoginUserInfo get projects and permission policies of login user
@@ -446,7 +651,7 @@ func (u *userServiceImpl) DetailLoginUserInfo(ctx context.Context) (*apisv1.Logi
 		return nil, bcode.ErrUnauthorized
 	}
 	user, err := u.GetUser(ctx, userName)
-	if !ok {
+	if err != nil {
 		klog.Errorf("get login user model failure %s", err.Error())
 		return nil, bcode.ErrUnauthorized
 	}
@@ -521,14 +726,37 @@ func convertUserModel(user *model.User, roles *apisv1.ListRolesResponse) *apisv1
 	}
 }
 
+// callLimit is req checked, as kept on a user; nil is the server's.
+func callLimit(req *apisv1.CallLimit) (*model.CallLimit, error) {
+	if req == nil {
+		return nil, nil
+	}
+	if req.PerSecond < 0 || req.Burst < 0 || (req.PerSecond > 0 && req.Burst < 1) {
+		return nil, bcode.ErrCallLimitInvalid
+	}
+	return &model.CallLimit{PerSecond: req.PerSecond, Burst: req.Burst}, nil
+}
+
 func convertUserBase(user *model.User) *apisv1.UserBase {
+	var limit *apisv1.CallLimit
+	if user.CallLimit != nil {
+		limit = &apisv1.CallLimit{PerSecond: user.CallLimit.PerSecond, Burst: user.CallLimit.Burst}
+	}
 	return &apisv1.UserBase{
+		CallLimit:     limit,
 		Name:          user.Name,
 		Alias:         user.Alias,
 		Email:         user.Email,
 		CreateTime:    user.CreateTime,
 		LastLoginTime: user.LastLoginTime,
 		Disabled:      user.Disabled,
+		Service:       user.Service,
+		FromPortal:    user.FromPortal,
+		Installed:     user.Installed && !user.RetiredByInstall,
+		SignIn:        user.SignIn,
+		Provisioned:   user.Provisioned,
+		SignInGroups:  user.SignInGroups,
+		ScimGroups:    user.ScimGroups,
 	}
 }
 
@@ -564,4 +792,37 @@ func NewTestUserService(ds datastore.DataStore, c client.Client) UserService {
 		SysService:     &systemInfoServiceImpl{Store: ds, KubeClient: c},
 		EnvService:     NewTestEnvService(ds, c),
 	}
+}
+
+func (u *userServiceImpl) GetOrCreateActingUser(ctx context.Context, username string) (*model.User, error) {
+	user := &model.User{Name: username}
+	err := u.Store.Get(ctx, user)
+	if err == nil && user.Service {
+		return nil, bcode.ErrServiceAccountSignIn
+	}
+	if err == nil {
+		return user, nil
+	}
+	if !errors.Is(err, datastore.ErrRecordNotExist) {
+		return nil, err
+	}
+	if !validUserName(username) {
+		return nil, bcode.ErrActAsName
+	}
+	user = &model.User{Name: username, UserRoles: []string{}}
+	if err := u.Store.Add(ctx, user); err != nil {
+		if !errors.Is(err, datastore.ErrRecordExist) {
+			return nil, err
+		}
+		// Made by another call at the same moment, and held to the same rule.
+		if err := u.Store.Get(ctx, user); err != nil {
+			return nil, err
+		}
+		if user.Service {
+			return nil, bcode.ErrServiceAccountSignIn
+		}
+		return user, nil
+	}
+	klog.Infof("user %q created, with no roles, for a service key acting as them", username)
+	return user, nil
 }

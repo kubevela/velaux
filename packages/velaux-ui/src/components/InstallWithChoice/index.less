@@ -1,0 +1,21 @@
+// The options share one width, the widest one's, so the row reads as one
+// control whatever the labels are.
+.install-with.next-radio-group {
+  display: inline-grid;
+  grid-auto-columns: minmax(120px, 1fr);
+  grid-auto-flow: column;
+  .next-radio-wrapper {
+    display: flex;
+    justify-content: center;
+  }
+  .install-with-option {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  img {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+  }
+}

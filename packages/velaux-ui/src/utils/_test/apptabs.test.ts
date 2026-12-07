@@ -55,6 +55,8 @@ describe('environmentViews', () => {
     expect(active(`${base}/status`)).to.deep.equal(['resources']);
     expect(active(`${base}/status/overview`)).to.deep.equal(['overview']);
     expect(active(`${base}/status/graph`)).to.deep.equal(['graph']);
+    expect(active(`${base}/status/application-graph`)).to.deep.equal(['graph']);
+    expect(active(`${base}/status/resource-graph`)).to.deep.equal(['resources']);
     expect(active(`${base}/workflow/records/run-1`)).to.deep.equal(['workflow']);
     expect(active(`${base}/yaml`)).to.deep.equal(['yaml']);
   });
@@ -62,6 +64,8 @@ describe('environmentViews', () => {
     expect(statusMode(undefined)).to.equal('resource-graph');
     expect(statusMode('overview')).to.equal('overview');
     expect(statusMode('graph')).to.equal('application-graph');
+    expect(statusMode('application-graph')).to.equal('application-graph');
+    expect(statusMode('resource-graph')).to.equal('resource-graph');
     expect(statusMode('nonsense')).to.equal('resource-graph');
   });
 });

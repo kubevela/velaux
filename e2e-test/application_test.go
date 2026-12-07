@@ -24,6 +24,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
@@ -211,6 +212,13 @@ var _ = Describe("Test application rest api", func() {
 		var envName = "dev"
 		res := post("/applications/"+appName+"/envs/"+envName+"/recycle", nil)
 		Expect(decodeResponseBody(res, nil)).Should(Succeed())
+		// The Application stays until its finalizers finish, and the app can't be
+		// deleted while it does.
+		Eventually(func() bool {
+			var oam v1beta1.Application
+			err := k8sClient.Get(context.TODO(), types.NamespacedName{Name: appName, Namespace: envName}, &oam)
+			return apierrors.IsNotFound(err)
+		}, time.Minute, time.Second).Should(BeTrue())
 	})
 
 	It("Test create component", func() {

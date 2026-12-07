@@ -175,6 +175,8 @@ func (p pipelineServiceImpl) ListPipelines(ctx context.Context, req apis.ListPip
 	if !ok {
 		return nil, bcode.ErrUnauthorized
 	}
+	// Each pipeline's runs are read as the user, in its project.
+	ctx = utils.WithUsername(ctx, userName)
 	projects, err := p.ProjectService.ListUserProjects(ctx, userName)
 	if err != nil {
 		return nil, err
@@ -351,7 +353,7 @@ func (p pipelineRunServiceImpl) GetPipelineRunOutput(ctx context.Context, pipeli
 	if ctxBackend == nil {
 		return apis.GetPipelineRunOutputResponse{}, nil
 	}
-	v, err := wfUtils.GetDataFromContext(ctx, ctxBackend.Name, pipelineRun.PipelineRunName, ctxBackend.Namespace)
+	v, err := p.runVars(ctx, ctxBackend.Namespace, ctxBackend.Name)
 	if err != nil {
 		klog.Errorf("get data from context backend failed: %v", err)
 		return apis.GetPipelineRunOutputResponse{}, bcode.ErrGetContextBackendData
@@ -413,7 +415,7 @@ func (p pipelineRunServiceImpl) GetPipelineRunInput(ctx context.Context, pipelin
 	if ctxBackend == nil {
 		return apis.GetPipelineRunInputResponse{}, nil
 	}
-	v, err := wfUtils.GetDataFromContext(ctx, ctxBackend.Name, pipelineRun.PipelineRunName, ctxBackend.Namespace)
+	v, err := p.runVars(ctx, ctxBackend.Namespace, ctxBackend.Name)
 	if err != nil {
 		klog.Errorf("get data from context backend failed: %v", err)
 		return apis.GetPipelineRunInputResponse{}, bcode.ErrGetContextBackendData
@@ -472,13 +474,42 @@ func determineColor(podName string) (podColor, containerColor *color.Color) {
 	return colors[0], colors[1]
 }
 
+// runContext is the data of a run's context ConfigMap, read with VelaUX's
+// client as the request's user: the workflow library's own reads use a
+// process-wide client and no user.
+func (p pipelineRunServiceImpl) runContext(ctx context.Context, ns, name string) (map[string]string, error) {
+	var cm corev1.ConfigMap
+	if err := p.KubeClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &cm); err != nil {
+		return nil, err
+	}
+	return cm.Data, nil
+}
+
+// runVars is the variables a run's steps have put in its context.
+func (p pipelineRunServiceImpl) runVars(ctx context.Context, ns, name string) (cue.Value, error) {
+	data, err := p.runContext(ctx, ns, name)
+	if err != nil {
+		return cue.Value{}, err
+	}
+	return getDataFromContext(data)
+}
+
+// runLogConfig is where step's logs are read from, as its run's context says.
+func (p pipelineRunServiceImpl) runLogConfig(ctx context.Context, ns, name, step string) (*wfTypes.LogConfig, error) {
+	data, err := p.runContext(ctx, ns, name)
+	if err != nil {
+		return nil, err
+	}
+	return getLogConfigFromStep(data, step)
+}
+
 func (p pipelineRunServiceImpl) GetPipelineRunLog(ctx context.Context, pipelineRun apis.PipelineRun, step string) (apis.GetPipelineRunLogResponse, error) {
 	project := ctx.Value(&apis.CtxKeyProject).(*model.Project)
 	if pipelineRun.Status.ContextBackend == nil {
 		return apis.GetPipelineRunLogResponse{}, nil
 	}
 
-	logConfig, err := wfUtils.GetLogConfigFromStep(ctx, pipelineRun.Status.ContextBackend.Name, pipelineRun.PipelineName, project.GetNamespace(), step)
+	logConfig, err := p.runLogConfig(ctx, project.GetNamespace(), pipelineRun.Status.ContextBackend.Name, step)
 	if err != nil {
 		if strings.Contains(err.Error(), "no log config found") {
 			return apis.GetPipelineRunLogResponse{
@@ -809,7 +840,7 @@ func (p pipelineServiceImpl) RunPipeline(ctx context.Context, pipeline apis.Pipe
 // return error can be nil if pipeline hasn't been run
 func (p pipelineServiceImpl) getPipelineInfo(ctx context.Context, wf *model.Pipeline, namespace string) (*apis.PipelineInfo, error) {
 	var runs v1alpha1.WorkflowRunList
-	err := p.KubeClient.List(context.Background(), &runs, client.InNamespace(namespace), client.MatchingLabels{labelPipeline: wf.Name})
+	err := p.KubeClient.List(utils.WithProject(ctx, wf.Project), &runs, client.InNamespace(namespace), client.MatchingLabels{labelPipeline: wf.Name})
 	if err != nil {
 		if meta.IsNoMatchError(err) {
 			weekStat := make([]apis.RunStatInfo, 0)

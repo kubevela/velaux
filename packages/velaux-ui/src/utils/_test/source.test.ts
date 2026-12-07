@@ -41,6 +41,10 @@ describe('sourceBindingName', () => {
     expect(sourceBindingName('2fa-keys')).to.equal('source2faKeys');
   });
 
+  it("names a crate's source after its own name, without crate, line or pin", () => {
+    expect(sourceBindingName('acme/v1/db-endpoint@v2')).to.equal('dbEndpoint');
+  });
+
   it('produces names the source name rule accepts', () => {
     ['cluster-info', 'service-catalog-demo', 'vela.config', '2fa-keys'].forEach((t) =>
       expect(sourceNamePattern.test(sourceBindingName(t))).to.equal(true)

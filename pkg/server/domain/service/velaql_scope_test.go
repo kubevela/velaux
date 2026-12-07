@@ -19,6 +19,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,6 +28,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apiserver/pkg/authentication/user"
 	"k8s.io/apiserver/pkg/endpoints/request"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -85,7 +87,7 @@ func velaQLFixture(t *testing.T, reads *[]string) *velaQLServiceImpl {
 			as := "velaux"
 			if u, ok := request.UserFrom(ctx); ok {
 				as = u.GetGroups()[0]
-				if key.Namespace != "shop" && key.Namespace != "shop-prod" {
+				if strings.HasPrefix(as, utils.KubeVelaProjectGroupPrefix) && key.Namespace != "shop" && key.Namespace != "shop-prod" {
 					*reads = append(*reads, key.Namespace+"/"+key.Name+":"+as+":refused")
 					return apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, key.Name, assert.AnError)
 				}
@@ -103,7 +105,7 @@ func velaQLFixture(t *testing.T, reads *[]string) *velaQLServiceImpl {
 	} {
 		require.NoError(t, store.Add(ctx, e))
 	}
-	return &velaQLServiceImpl{Store: store, ServerKubeClient: cli}
+	return &velaQLServiceImpl{Store: store, KubeClient: cli}
 }
 
 func TestQueryViewInProject(t *testing.T) {
@@ -154,4 +156,13 @@ func TestQueryViewForEveryProject(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "global", (*resp)["scope"], "only global views without a project")
 	assert.Equal(t, []string{"vela-system/pod-view:velaux", "other/web:velaux"}, reads)
+}
+
+func TestQueryViewWithoutProjectReadsAsTheAdmin(t *testing.T) {
+	var reads []string
+	v := velaQLFixture(t, &reads)
+	ctx := request.WithUser(context.Background(), &user.DefaultInfo{Name: "admin", Groups: []string{utils.UXDefaultGroup}})
+	_, err := v.QueryView(ctx, `pod-view{namespace=other,name=web}.status`, "")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"vela-system/pod-view:velaux", "other/web:" + utils.UXDefaultGroup}, reads)
 }

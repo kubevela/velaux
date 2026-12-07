@@ -84,8 +84,10 @@ class DefinitionPropertiesForm extends Component<Props, State> implements Proper
 
   renderGeneric(notice?: string) {
     const { context, ...rest } = this.props;
+    // Full width: the dialogs place the form in a flex row, where it would
+    // otherwise shrink to its fields.
     return (
-      <div>
+      <div style={{ width: '100%' }}>
         {notice && (
           <Message type="warning" style={{ marginBottom: 8 }}>
             {notice}

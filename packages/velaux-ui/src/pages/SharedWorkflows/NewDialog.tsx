@@ -17,6 +17,8 @@ type Props = {
   initial: NewSharedWorkflow;
   canProject: boolean;
   canGlobal: boolean;
+  // globalSupported is whether the controller runs global shared workflows.
+  globalSupported?: boolean;
   onClose: () => void;
   onOk: (values: NewSharedWorkflow) => void;
 };
@@ -83,7 +85,9 @@ export const NewDialog = (props: Props) => {
           label={<Translation>Where</Translation>}
           help={i18n
             .t(
-              field.getValue('scope') === 'global'
+              props.globalSupported === false
+                ? "Only this project's applications can use it. Global shared workflows need KubeVela 1.12 or later."
+                : field.getValue('scope') === 'global'
                 ? 'Every project can use a global one. Only admins can change it.'
                 : "Only this project's applications can use it."
             )

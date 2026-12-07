@@ -17,6 +17,8 @@ import DrawerWithFooter from '../Drawer';
 import { If } from '../If';
 import { Translation } from '../Translation';
 import DefinitionPropertiesForm from '../DefinitionPropertiesForm';
+import { RedirectedNotice } from '../RedirectedNotice';
+import { typeShortName } from '../../utils/definitionType';
 import { propertiesRule } from '../../utils/definitionPlugin';
 import type { ExpressionContext } from '../UISchema';
 
@@ -42,6 +44,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   definitionDetail?: DefinitionDetail;
   definitionLoading: boolean;
   propertiesMode: 'native' | 'code';
@@ -62,7 +66,7 @@ class StepForm extends Component<Props, State> {
     this.field = new Field(this, {
       onChange: (name: string, value: string) => {
         if (name == 'type') {
-          this.field.setValue('name', value);
+          this.field.setValue('name', typeShortName(value));
         }
       },
     });
@@ -137,6 +141,10 @@ class StepForm extends Component<Props, State> {
   // collect validates the form and hands over the step with its values, or
   // nothing while any is invalid.
   collect = (done: (step?: WorkflowStepBase) => void) => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, () => this.collect(done));
+      return;
+    }
     this.field.validate((error, values) => {
       done(error ? undefined : { ...this.props.step, ...(values as Partial<WorkflowStepBase>) });
     });
@@ -217,8 +225,10 @@ class StepForm extends Component<Props, State> {
                         </Button>
                       </div>
                     </If>
+                    <RedirectedNotice detail={definitionDetail} />
                     <UISchemaContext.Provider value={this.context}>
                       <DefinitionPropertiesForm
+                        submitted={this.state.submitted}
                         context={{ appName: this.appName() }}
                         {...init('properties', {
                           rules: [

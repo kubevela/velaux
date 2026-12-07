@@ -30,28 +30,28 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 )
 
-// Modules are still in development, and VelaUX cannot yet name a module's types the way
-// KubeVela requires, so their definitions are left out of every list.
-func TestModuleDefinitionsAreNotListed(t *testing.T) {
+// A crate's definition is listed under the type an Application must write for it,
+// crate/line/name, beside its object's name.
+func TestCrateDefinitionsAreListedByTheirType(t *testing.T) {
 	workload := map[string]interface{}{"type": "deployments.apps"}
 	gvk := schema.FromAPIVersionAndKind(definitionAPIVersion, kindComponentDefinition)
 	mapper := meta.NewDefaultRESTMapper(nil)
 	mapper.Add(gvk, meta.RESTScopeNamespace)
-	fromModule := definitionObject(kindComponentDefinition, "cache-v1-redis", map[string]interface{}{"workload": workload})
-	fromModule.SetLabels(map[string]string{types.LabelDefinitionModule: "cache", types.LabelDefinitionName: "redis"})
+	fromCrate := definitionObject(kindComponentDefinition, "cache-v1-redis", map[string]interface{}{"workload": workload})
+	fromCrate.SetLabels(map[string]string{types.LabelDefinitionCrate: "cache", types.LabelDefinitionCrateAPIVersion: "v1", types.LabelDefinitionName: "redis"})
 	cli := fake.NewClientBuilder().WithScheme(runtime.NewScheme()).WithRESTMapper(mapper).WithObjects(
-		fromModule,
+		fromCrate,
 		definitionObject(kindComponentDefinition, "worker", map[string]interface{}{"workload": workload}),
 	).Build()
-	d := &definitionServiceImpl{KubeClient: cli}
+	d := &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 
 	for _, queryAll := range []bool{false, true} {
 		defs, err := d.ListDefinitions(context.Background(), DefinitionQueryOption{Type: "component", QueryAll: queryAll})
 		require.NoError(t, err)
-		var names []string
+		listed := map[string]string{}
 		for _, def := range defs {
-			names = append(names, def.Name)
+			listed[def.Name] = def.Type
 		}
-		assert.Equal(t, []string{"worker"}, names, "queryAll=%t", queryAll)
+		assert.Equal(t, map[string]string{"cache-v1-redis": "cache/v1/redis", "worker": "worker"}, listed, "queryAll=%t", queryAll)
 	}
 }

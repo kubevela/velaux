@@ -1,6 +1,8 @@
+import { setExperimentalFeatures } from '../utils/experimental';
 import { getLoginUserInfo } from '../api/authentication';
 import { loadSystemInfo } from '../api/system_config';
 import type { SystemInfo , LoginUserInfo } from '@velaux/data';
+import { setServerMode } from '../utils/hubBase';
 
 const user: any = {
   namespace: 'user',
@@ -39,6 +41,8 @@ const user: any = {
       { call, put }: { call: any; put: any },
     ) {
       const result: SystemInfo = yield call(loadSystemInfo, action.payload);
+      setExperimentalFeatures(result?.experimentalFeatures);
+      setServerMode(result?.mode);
       yield put({ type: 'updateSystemInfo', payload: result || {} });
       if (result && action.callback) {
         action.callback(result);

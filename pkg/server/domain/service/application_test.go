@@ -196,6 +196,50 @@ var _ = Describe("Test application service function", Ordered, func() {
 		Expect(appService.DeleteApplication(ctx, appModel)).Should(BeNil())
 	})
 
+	It("Test the reconciliation chosen at creation applies once, then the live Application's is kept", func() {
+		ctx := context.TODO()
+		_, err := appService.CreateApplication(ctx, v1.CreateApplicationRequest{
+			Name: "paused-app", Project: testProject,
+			Labels:      map[string]string{"controller.core.oam.dev/pause": "true"},
+			Annotations: map[string]string{"app.oam.dev/reconcile-interval": "10m"},
+			EnvBinding:  []*v1.EnvBinding{{Name: "app-dev"}},
+			Component:   &v1.CreateComponentRequest{Name: "web", ComponentType: "webservice", Properties: `{"image":"nginx"}`},
+		})
+		Expect(err).Should(BeNil())
+		appModel, err := appService.GetApplication(ctx, "paused-app")
+		Expect(err).Should(BeNil())
+
+		By("the first deploy starts it as created")
+		first, err := appService.renderOAMApplication(ctx, appModel, "", "app-dev", "")
+		Expect(err).Should(BeNil())
+		Expect(first.Labels).Should(HaveKeyWithValue("controller.core.oam.dev/pause", "true"))
+		Expect(first.Annotations).Should(HaveKeyWithValue("app.oam.dev/reconcile-interval", "10m"))
+		var ns corev1.Namespace
+		if err := k8sClient.Get(ctx, ktypes.NamespacedName{Name: first.Namespace}, &ns); err != nil {
+			ns.Name = first.Namespace
+			Expect(k8sClient.Create(ctx, &ns)).Should(Succeed())
+		}
+		Expect(k8sClient.Create(ctx, first.DeepCopy())).Should(Succeed())
+
+		By("a later deploy keeps what the Reconciliation card set since")
+		Expect(appService.SetApplicationPaused(ctx, appModel, "app-dev", false)).Should(Succeed())
+		Expect(appService.SetReconcileInterval(ctx, appModel, "app-dev", "30s")).Should(Succeed())
+		next, err := appService.renderOAMApplication(ctx, appModel, "", "app-dev", "")
+		Expect(err).Should(BeNil())
+		Expect(next.Labels).ShouldNot(HaveKey("controller.core.oam.dev/pause"), "resumed stays resumed")
+		Expect(next.Annotations).Should(HaveKeyWithValue("app.oam.dev/reconcile-interval", "30s"))
+
+		Expect(appService.SetApplicationPaused(ctx, appModel, "app-dev", true)).Should(Succeed())
+		Expect(appService.SetReconcileInterval(ctx, appModel, "app-dev", "")).Should(Succeed())
+		next, err = appService.renderOAMApplication(ctx, appModel, "", "app-dev", "")
+		Expect(err).Should(BeNil())
+		Expect(next.Labels).Should(HaveKeyWithValue("controller.core.oam.dev/pause", "true"), "paused stays paused")
+		Expect(next.Annotations).ShouldNot(HaveKey("app.oam.dev/reconcile-interval"), "the default interval stays the default")
+
+		Expect(k8sClient.Delete(ctx, first)).Should(Succeed())
+		Expect(appService.DeleteApplication(ctx, appModel)).Should(BeNil())
+	})
+
 	It("Test application sources", func() {
 		ctx := context.TODO()
 		appModel, err := appService.GetApplication(ctx, testApp)
@@ -213,6 +257,12 @@ var _ = Describe("Test application service function", Ordered, func() {
 		appModel, err = appService.GetApplication(ctx, testApp)
 		Expect(err).Should(BeNil())
 		Expect(appService.ListSources(ctx, appModel)).Should(HaveLen(1))
+		one, err := appService.DetailSource(ctx, appModel, "db")
+		Expect(err).Should(BeNil())
+		Expect(one.Type).Should(Equal("db-lookup"))
+		Expect(one.Properties.Properties()).Should(Equal(map[string]interface{}{"secret": "db-creds"}))
+		_, err = appService.DetailSource(ctx, appModel, "missing")
+		Expect(err).Should(Equal(bcode.ErrApplicationSourceNotExist))
 
 		live := true
 		updated, err := appService.UpdateSource(ctx, appModel, "db", v1.UpdateSourceRequest{Type: "db-lookup", Properties: `{"secret":"other"}`, AutoUpdate: &live})
@@ -892,6 +942,47 @@ var _ = Describe("Test application component service function", func() {
 		Expect(comp.Traits[1].Properties.JSON()).Should(BeEquivalentTo(`{"domain":"www.test1.com"}`))
 		Expect(comp.Traits[1].Alias).Should(BeEquivalentTo(alias))
 		Expect(comp.Traits[1].Description).Should(BeEquivalentTo(description))
+	})
+
+	It("Test reading a component's traits", func() {
+		appModel, err := appService.GetApplication(context.TODO(), testApp)
+		Expect(err).Should(BeNil())
+		traits, err := appService.ListApplicationTraits(context.TODO(), appModel, "test2")
+		Expect(err).Should(BeNil())
+		Expect(traits).Should(HaveLen(2))
+		Expect(traits[1].Type).Should(Equal("Ingress"))
+		Expect(traits[1].Properties.JSON()).Should(Equal(`{"domain":"www.test1.com"}`))
+
+		trait, err := appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "Ingress")
+		Expect(err).Should(BeNil())
+		Expect(trait.Alias).Should(Equal("newAlias"))
+		_, err = appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "missing")
+		Expect(err).Should(Equal(bcode.ErrTraitNotExist))
+		_, err = appService.ListApplicationTraits(context.TODO(), appModel, "missing")
+		Expect(err).Should(Equal(bcode.ErrApplicationComponentNotExist))
+	})
+
+	It("Test a crate's trait is addressed by its key", func() {
+		appModel, err := appService.GetApplication(context.TODO(), testApp)
+		Expect(err).Should(BeNil())
+		comp := &model.ApplicationComponent{Name: "test2"}
+		_, err = appService.CreateApplicationTrait(context.TODO(), appModel, comp, v1.CreateApplicationTraitRequest{
+			Type: "kserve/v1alpha1/autoscale@v2", Properties: `{"max":3}`,
+		})
+		Expect(err).Should(BeNil())
+		// The routes take a trait by a key with no slash: its object's name and pin.
+		trait, err := appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "kserve-v1alpha1-autoscale@v2")
+		Expect(err).Should(BeNil())
+		Expect(trait.Type).Should(Equal("kserve/v1alpha1/autoscale@v2"))
+		res, err := appService.UpdateApplicationTrait(context.TODO(), appModel, comp, "kserve-v1alpha1-autoscale@v2", v1.UpdateApplicationTraitRequest{Properties: `{"max":5}`})
+		Expect(err).Should(BeNil())
+		Expect(res.Properties.JSON()).Should(Equal(`{"max":5}`))
+		trait, err = appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "kserve-v1alpha1-autoscale@v2")
+		Expect(err).Should(BeNil())
+		Expect(trait.Type).Should(Equal("kserve/v1alpha1/autoscale@v2"), "an update keeps the type, not the key it was found by")
+		Expect(appService.DeleteApplicationTrait(context.TODO(), appModel, comp, "kserve-v1alpha1-autoscale@v2")).Should(BeNil())
+		_, err = appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "kserve-v1alpha1-autoscale@v2")
+		Expect(err).Should(Equal(bcode.ErrTraitNotExist))
 	})
 
 	It("Test update a not exist", func() {

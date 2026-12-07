@@ -80,7 +80,7 @@ class ComponentPatches extends React.Component<Props, State> {
                   value: item.componentType,
                 });
                 return {
-                  label: `${item.name}(${item.alias || '-'})`,
+                  label: `${item.name} (${item.alias || '-'})`,
                   value: item.name,
                 };
               },

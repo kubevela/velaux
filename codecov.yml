@@ -1,0 +1,17 @@
+codecov:
+  notify:
+    # Report once both the unit and the e2e coverage have arrived, never on one.
+    after_n_builds: 2
+
+coverage:
+  status:
+    project:
+      default:
+        # A large change may move the total a little either way.
+        threshold: 1%
+    patch:
+      default:
+        target: auto
+
+comment:
+  after_n_builds: 2

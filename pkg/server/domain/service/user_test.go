@@ -155,6 +155,29 @@ var _ = Describe("Test authentication service functions", func() {
 		Expect(users.Total).Should(Equal(int64(1))) // 1 admin
 	})
 
+	It("refuses to delete a service account the install made", func() {
+		ctx := context.Background()
+		Expect(ds.Add(ctx, &model.User{Name: "installed-sa", Service: true, Installed: true})).Should(Succeed())
+		Expect(convertUserBase(&model.User{Name: "installed-sa", Service: true, Installed: true}).Installed).Should(BeTrue())
+
+		err := userService.DeleteUser(ctx, "installed-sa")
+		Expect(err).Should(Equal(bcode.ErrUserInstalled))
+		_, err = userService.GetUser(ctx, "installed-sa")
+		Expect(err).Should(BeNil())
+		Expect(ds.Delete(ctx, &model.User{Name: "installed-sa"})).Should(Succeed())
+	})
+
+	It("deletes an installed service account the install has retired", func() {
+		ctx := context.Background()
+		retired := &model.User{Name: "retired-sa", Service: true, Installed: true, Disabled: true, RetiredByInstall: true}
+		Expect(ds.Add(ctx, retired)).Should(Succeed())
+		Expect(convertUserBase(retired).Installed).Should(BeFalse(), "the Users page offers Delete for it")
+
+		Expect(userService.DeleteUser(ctx, "retired-sa")).Should(Succeed())
+		_, err := userService.GetUser(ctx, "retired-sa")
+		Expect(err).ShouldNot(BeNil())
+	})
+
 	It("Test update user", func() {
 		ctx := context.Background()
 		userModify := "user-to-modify"

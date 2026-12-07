@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "velaux.name" . }}
+  namespace: vela-system
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.serviceType }}
+  selector:
+    {{- include "velaux.selector" . | nindent 4 }}
+  ports:
+    - name: port-8000
+      port: 8000
+      targetPort: 8000
+      protocol: TCP
+      {{- if eq .Values.serviceType "NodePort" }}
+      nodePort: {{ include "velaux.nodePort" . }}
+      {{- end }}
+    {{- if include "velaux.serveTLS" . }}
+    - name: port-8443
+      port: 8443
+      targetPort: 8443
+      protocol: TCP
+    {{- end }}

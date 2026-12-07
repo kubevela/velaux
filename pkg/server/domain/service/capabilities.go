@@ -19,12 +19,9 @@ package service
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/oam-dev/kubevela/apis/types"
-	"github.com/oam-dev/kubevela/pkg/oam"
-	appsv1 "k8s.io/api/apps/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
@@ -35,54 +32,59 @@ import (
 // resync interval and workflow restart annotations.
 var reconciliationSince = semver.MustParse("v1.11.0")
 
+// workflowsSince is the first KubeVela whose controller runs a step's forEach
+// and finds a workflowRef in the system namespace.
+var workflowsSince = semver.MustParse("v1.12.0-alpha.1")
+
 // controllerCapabilities is what the cluster's vela-core can do, read from its
-// image tag the way an addon's system requirements are. A version that cannot
-// be read, such as a branch build or an image by digest, is assumed to have
-// every capability.
+// version the way an addon's system requirements are. A version that cannot
+// be read, such as a branch build, an image by digest or a development chart's
+// 0.1.0, is assumed to have every capability.
 func controllerCapabilities(ctx context.Context, cli client.Client) apisv1.ControllerCapabilities {
-	tag := velaCoreImageTag(ctx, cli)
-	caps := apisv1.ControllerCapabilities{VelaCoreVersion: tag, ReconcileInterval: true, WorkflowRestart: true}
-	v, err := semver.NewVersion(tag)
-	if err != nil || !v.LessThan(reconciliationSince) {
+	caps := apisv1.ControllerCapabilities{ReconcileInterval: true, WorkflowRestart: true, WorkflowLoops: true, GlobalSharedWorkflows: true}
+	if cli == nil {
 		return caps
 	}
-	caps.ReconcileInterval, caps.WorkflowRestart = false, false
+	caps.VelaCoreVersion = cachedKubeVelaVersion(ctx, cli, types.DefaultKubeVelaNS)
+	v := readableVersion(caps.VelaCoreVersion)
+	if v == nil {
+		return caps
+	}
+	caps.ReconcileInterval = !v.LessThan(reconciliationSince)
+	caps.WorkflowRestart = caps.ReconcileInterval
+	caps.WorkflowLoops = !v.LessThan(workflowsSince)
+	caps.GlobalSharedWorkflows = caps.WorkflowLoops
 	return caps
-}
-
-// velaCoreImageTag is the image tag of the vela-core controller, or empty when
-// there is none to read.
-func velaCoreImageTag(ctx context.Context, cli client.Client) string {
-	deploys := &appsv1.DeploymentList{}
-	if err := cli.List(ctx, deploys, client.MatchingLabels{oam.LabelControllerName: oam.ApplicationControllerName}); err != nil {
-		return ""
-	}
-	if len(deploys.Items) == 0 {
-		// Charts before the controller label name the Deployment instead.
-		d := appsv1.Deployment{}
-		if err := cli.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: types.KubeVelaControllerDeployment}, &d); err != nil {
-			return ""
-		}
-		deploys.Items = append(deploys.Items, d)
-	}
-	for _, c := range deploys.Items[0].Spec.Template.Spec.Containers {
-		if c.Name != types.DefaultKubeVelaReleaseName || strings.Contains(c.Image, "@") {
-			continue
-		}
-		if i := strings.LastIndex(c.Image, ":"); i > strings.LastIndex(c.Image, "/") {
-			return c.Image[i+1:]
-		}
-	}
-	return ""
 }
 
 // needsReconciliation refuses a reconciliation setting the controller would
 // not honour.
 func needsReconciliation(ctx context.Context, cli client.Client, has func(apisv1.ControllerCapabilities) bool) error {
+	return needsController(ctx, cli, reconciliationSince, has)
+}
+
+// needsWorkflows refuses a workflow feature the controller would not run.
+func needsWorkflows(ctx context.Context, cli client.Client, has func(apisv1.ControllerCapabilities) bool) error {
+	return needsController(ctx, cli, workflowsSince, has)
+}
+
+// needsController refuses what the controller lacks, naming the KubeVela that
+// has it.
+func needsController(ctx context.Context, cli client.Client, since *semver.Version, has func(apisv1.ControllerCapabilities) bool) error {
 	caps := controllerCapabilities(ctx, cli)
 	if has(caps) {
 		return nil
 	}
 	return bcode.ErrNeedsNewerKubeVela.SetMessage(fmt.Sprintf(
-		"this needs KubeVela %s or later; the cluster runs %s", reconciliationSince.Original(), caps.VelaCoreVersion))
+		"this needs KubeVela %s or later; the cluster runs %s", since.Original(), caps.VelaCoreVersion))
+}
+
+// needsLoops refuses steps that loop where the controller cannot run them.
+func needsLoops(ctx context.Context, cli client.Client, steps []apisv1.WorkflowStep) error {
+	for _, step := range steps {
+		if step.ForEach != nil {
+			return needsWorkflows(ctx, cli, func(c apisv1.ControllerCapabilities) bool { return c.WorkflowLoops })
+		}
+	}
+	return nil
 }

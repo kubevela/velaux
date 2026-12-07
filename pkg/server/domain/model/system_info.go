@@ -41,6 +41,15 @@ type SystemInfo struct {
 	LoginType                   string        `json:"loginType"`
 	DexUserDefaultProjects      []ProjectRef  `json:"projects" gorm:"serializer:json"`
 	DexUserDefaultPlatformRoles []string      `json:"dexUserDefaultPlatformRoles" gorm:"serializer:json"`
+	// ExperimentalFeatures are the experimental features an admin has switched on.
+	ExperimentalFeatures []string `json:"experimentalFeatures,omitempty" gorm:"serializer:json"`
+	// SSOOnly is password sign-in switched off: only Dex's connectors sign users in.
+	SSOOnly bool `json:"ssoOnly,omitempty"`
+	// PasswordSessionsEndedAt is when an admin ended every password session, in
+	// Unix seconds; a password session signed in before it is refused.
+	PasswordSessionsEndedAt int64 `json:"passwordSessionsEndedAt,omitempty"`
+	// Scim is what SCIM keeps of the people it provisions.
+	Scim ScimSettings `json:"scim,omitempty" gorm:"serializer:json"`
 }
 
 // ProjectRef set the project name and roles
@@ -53,7 +62,10 @@ type ProjectRef struct {
 type UpdateDexConfig struct {
 	Connectors      []map[string]interface{}
 	StaticPasswords []StaticPassword
-	VelaAddress     string
+	// PasswordSignIn, when set, turns Dex's password database on or off, with
+	// StaticPasswords as all it holds.
+	PasswordSignIn *bool
+	VelaAddress    string
 }
 
 // DexConfig dex config

@@ -25,6 +25,7 @@ import (
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	restful "github.com/emicklei/go-restful/v3"
 
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/utils/schema"
 
 	"github.com/kubevela/velaux/pkg/server/domain/service"
@@ -62,6 +63,7 @@ func (d *definition) GetWebServiceRoute() *restful.WebService {
 		Param(ws.QueryParameter("type", "query the definition type").DataType("string").Required(true).PossibleValues([]string{"component", "trait", "workflowstep", "policy", "source"})).
 		Param(ws.QueryParameter("queryAll", "query all definitions include hidden in UI").DataType("boolean").DefaultValue("false")).
 		Param(ws.QueryParameter("appliedWorkload", "if specified, query the trait definition applied to the workload").DataType("string")).
+		Param(ws.QueryParameter("componentType", "if specified, query the trait definitions KubeVela admits on a component of this type").DataType("string")).
 		Param(ws.QueryParameter("ownerAddon", "query by which addon created the definition").DataType("string")).
 		Param(ws.QueryParameter("scope", "query by the specified scope like WorkflowRun or Application").DataType("string")).
 		Param(ws.QueryParameter("namespaces", "comma-separated namespaces to report each definition's usability in, as unusableIn").DataType("string")).
@@ -75,6 +77,7 @@ func (d *definition) GetWebServiceRoute() *restful.WebService {
 		Param(project).Param(where).
 		Param(ws.QueryParameter("type", "query the definition type").DataType("string")).
 		Param(ws.QueryParameter("revision", "the version to detail, as the revisions list names it; the latest when empty").DataType("string")).
+		Param(ws.QueryParameter("reference", "the type as an Application writes it, <crate>/<line>/<name> for the definition named in the path; a crate's type is redirected by its reference").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Returns(200, "create successfully", apis.DetailDefinitionResponse{}).
 		Writes(apis.DetailDefinitionResponse{}).Do(returns500))
@@ -140,6 +143,16 @@ func (d *definition) GetWebServiceRoute() *restful.WebService {
 		Returns(200, "update successfully", schema.UISchema{}).
 		Writes(apis.DetailDefinitionResponse{}).Do(returns500))
 
+	ws.Route(ws.PUT("/{definitionName}").To(d.applyDefinition).
+		Doc("Apply a global definition's spec as a whole, creating the definition if there is none").
+		Filter(d.RbacService.CheckPerm("definition", "apply")).
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Param(ws.PathParameter("definitionName", "identifier of the definition").DataType("string").Required(true)).
+		Param(ws.QueryParameter("dryRun", "only say what would change").DataType("boolean")).
+		Reads(apis.ApplyDefinitionRequest{}).
+		Returns(200, "OK", apis.ApplyDefinitionResponse{}).
+		Writes(apis.ApplyDefinitionResponse{}).Do(returns500))
+
 	ws.Filter(authCheckFilter)
 	return ws
 }
@@ -158,6 +171,7 @@ func (d *definition) listDefinitions(req *restful.Request, res *restful.Response
 		Project:          req.QueryParameter("project"),
 		Type:             req.QueryParameter("type"),
 		AppliedWorkloads: req.QueryParameter("appliedWorkload"),
+		ComponentType:    req.QueryParameter("componentType"),
 		OwnerAddon:       req.QueryParameter("ownerAddon"),
 		Scope:            req.QueryParameter("scope"),
 		QueryAll:         queryAll,
@@ -186,7 +200,8 @@ func (d *definition) definitionUsage(req *restful.Request, res *restful.Response
 }
 
 func (d *definition) detailDefinition(req *restful.Request, res *restful.Response) {
-	definition, err := d.DefinitionService.DetailDefinitionAt(scoped(req), req.PathParameter("definitionName"), req.QueryParameter("type"), req.QueryParameter("revision"))
+	name := definitionTypeAsWritten(req.PathParameter("definitionName"), req.QueryParameter("reference"))
+	definition, err := d.DefinitionService.DetailDefinitionAt(scoped(req), name, req.QueryParameter("type"), req.QueryParameter("revision"))
 	if err != nil {
 		bcode.ReturnError(req, res, err)
 		return
@@ -195,6 +210,16 @@ func (d *definition) detailDefinition(req *restful.Request, res *restful.Respons
 		bcode.ReturnError(req, res, err)
 		return
 	}
+}
+
+// definitionTypeAsWritten is the type to detail: reference when it is a crate
+// reference to the object the path names, which the route's permission check
+// read, and the path otherwise.
+func definitionTypeAsWritten(path, reference string) string {
+	if _, _, _, ok := naming.ParseReference(reference); ok && naming.DefinitionNameOf(reference) == path {
+		return reference
+	}
+	return path
 }
 
 func (d *definition) listDefinitionRevisions(req *restful.Request, res *restful.Response) {
@@ -252,6 +277,23 @@ func (d *definition) updateDefinitionStatus(req *restful.Request, res *restful.R
 		return
 	}
 	if err := res.WriteEntity(schema); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (d *definition) applyDefinition(req *restful.Request, res *restful.Response) {
+	var applyReq apis.ApplyDefinitionRequest
+	if err := req.ReadEntity(&applyReq); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	out, err := d.DefinitionService.ApplyDefinition(req.Request.Context(), req.PathParameter("definitionName"), applyReq, queryFlag(req, "dryRun"))
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(out); err != nil {
 		bcode.ReturnError(req, res, err)
 		return
 	}

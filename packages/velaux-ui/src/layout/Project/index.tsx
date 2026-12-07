@@ -74,6 +74,15 @@ class ProjectLayout extends Component<Props> {
         to: `/projects/${projectName}/roles`,
       });
     }
+    if (
+      checkPermission({ resource: `project:${projectName}/permissionSet:*`, action: 'list' }, projectName, userInfo)
+    ) {
+      list.push({
+        id: 'permission-sets',
+        name: 'Permission Sets',
+        to: `/projects/${projectName}/permission-sets`,
+      });
+    }
     if (checkPermission({ resource: `project:${projectName}/projectUser:*`, action: 'list' }, projectName, userInfo)) {
       list.push({
         id: 'members',

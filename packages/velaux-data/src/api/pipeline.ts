@@ -1,6 +1,6 @@
 import type { Condition, InputItem, LoopStatus, OutputItem, WorkflowMode, WorkflowStepStatus } from './application';
 import type { NameAlias } from './env';
-import { KeyValue } from "../types";
+import { KeyValue } from '../types';
 
 export interface CreatePipelineRequest {
   name: string;

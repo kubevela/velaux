@@ -16,6 +16,7 @@ import * as Redux from 'redux';
 import builtInPlugins from './plugin/BuiltInPlugins';
 import { getPluginInfo, locateWithCache, registerPluginInCache } from './plugin/PluginCache';
 import { getBackendSrv } from './BackendService';
+import { hubBase } from '../utils/hubBase';
 import { createDefinitionPluginFinder } from '../utils/definitionPlugin';
 import type { DefinitionPluginLookup } from '../utils/definitionPlugin';
 
@@ -27,7 +28,7 @@ export const SystemJS = System;
 SystemJS.registry.set('plugin-loader', SystemJS.newModule({ locate: locateWithCache }));
 
 SystemJS.config({
-  baseURL: '/public',
+  baseURL: hubBase() + '/public',
   defaultExtension: 'js',
   packages: {
     plugins: {

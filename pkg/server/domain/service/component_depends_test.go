@@ -63,7 +63,7 @@ func dependsFixture(t *testing.T) (*applicationServiceImpl, *model.Application) 
 	} {
 		require.NoError(t, store.Add(ctx, e))
 	}
-	return &applicationServiceImpl{Store: store, KubeClient: cli}, app
+	return &applicationServiceImpl{Store: store, KubeClient: cli, ServerKubeClient: cli}, app
 }
 
 func storedDependsOn(t *testing.T, svc *applicationServiceImpl, name string) []string {

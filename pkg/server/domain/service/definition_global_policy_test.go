@@ -49,7 +49,7 @@ func TestListDefinitionsGlobalPolicies(t *testing.T) {
 		policyDefinition("add-sidecar", map[string]interface{}{"scope": "Application"}),
 		policyDefinition("topology", map[string]interface{}{}),
 	).Build()
-	d := &definitionServiceImpl{KubeClient: cli}
+	d := &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 
 	names := func(queryAll bool) []string {
 		defs, err := d.ListDefinitions(context.Background(), DefinitionQueryOption{Type: "policy", QueryAll: queryAll})

@@ -1,4 +1,4 @@
-import { Table, Button, Tag, Balloon, Dialog, Message } from '@alifd/next';
+import { Table, Button, Tag, Balloon, Checkbox, Dialog, Message } from '@alifd/next';
 import React, { Component, Fragment } from 'react';
 import { RowAction } from '../../../../components/RowAction';
 import { AiOutlineDelete } from 'react-icons/ai';
@@ -10,6 +10,7 @@ import { momentDate } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
 import './index.less';
 import { deleteProjectConfigDistribution, getProjectConfigDistributions } from '../../../../api/config';
+import { distributionStepReason } from '../../../../utils/configDistribution';
 import { HiOutlineRefresh } from 'react-icons/hi';
 
 type Props = {
@@ -62,11 +63,30 @@ class ConfigDistributionPage extends Component<Props, State> {
 
   onDelete = (record: ConfigDistribution) => {
     const { projectName } = this.props;
+    let keepCopies = false;
     Dialog.confirm({
       type: 'confirm',
-      content: <Translation>Are you sure to delete?</Translation>,
+      title: <Translation>Delete the distribution</Translation>,
+      content: (
+        <div className="distribution-delete">
+          <p>
+            <Translation>
+              Its copies of the configs are removed from the targets it lists, unless you keep them.
+            </Translation>
+          </p>
+          <Checkbox onChange={(checked: boolean) => (keepCopies = checked)}>
+            <Translation>Keep the copies in the targets</Translation>
+          </Checkbox>
+          <p className="distribution-delete-hint">
+            <Translation>
+              A kept copy no longer follows the config, and distributing it to that target again is refused until the
+              copy is deleted.
+            </Translation>
+          </p>
+        </div>
+      ),
       onOk: () => {
-        deleteProjectConfigDistribution(projectName, record.name).then((res) => {
+        deleteProjectConfigDistribution(projectName, record.name, keepCopies).then((res) => {
           if (res) {
             Message.success('Distribution deleted successfully');
             this.listConfigDistributions(projectName);
@@ -132,7 +152,16 @@ class ConfigDistributionPage extends Component<Props, State> {
                     {t.clusterName}/{t.namespace}/{step?.phase}
                   </Tag>
                 );
-                return step?.message ? <Balloon trigger={tag}>{step.message}</Balloon> : tag;
+                if (!step?.message) {
+                  return tag;
+                }
+                const reason = distributionStepReason(step.message);
+                return (
+                  <Balloon trigger={tag} align="t" closable={false}>
+                    <div className="distribution-step-reason">{reason}</div>
+                    {reason !== step.message && <div className="distribution-step-detail">{step.message}</div>}
+                  </Balloon>
+                );
               })}
             </div>
           );

@@ -7,8 +7,14 @@ import {
   AiFillEnvironment,
   AiFillProject,
   AiFillSetting,
-  AiOutlineCluster,
+  AiOutlineApi,
   AiOutlineBarChart,
+  AiOutlineCloudUpload,
+  AiOutlineCluster,
+  AiOutlineGlobal,
+  AiOutlineLink,
+  AiOutlineSetting,
+  AiOutlineSafety,
 } from 'react-icons/ai';
 import {
   BsCollection,
@@ -29,6 +35,11 @@ import { MdConfirmationNumber } from 'react-icons/md';
 import { locationService } from './LocationService';
 import { checkPermission } from '../utils/permission';
 import { getPluginSrv } from './PluginService';
+import { ExperimentalReleases, isExperimentalOn } from '../utils/experimental';
+import { isPortalRoot, menuAt, pageMode, whenServerMode } from '../utils/hubBase';
+import { pageRefusal } from '../utils/pageRefusal';
+import type { PageRefusal } from '../utils/pageRefusal';
+import type { PageMode } from '../utils/hubBase';
 import { customisationService } from './CustomisationService';
 import { menuShown } from '../utils/menus';
 
@@ -55,6 +66,43 @@ const defaultWorkspaces: Workspace[] = [
 ];
 
 const defaultWorkspaceMenus: Menu[] = [
+  // A portal's own pages, at its root.
+  {
+    catalog: 'Global Portal',
+    workspace: 'continuous-delivery',
+    type: MenuTypes.Workspace,
+    to: '/',
+    icon: <AiOutlineGlobal></AiOutlineGlobal>,
+    label: 'Hubs',
+    name: 'portal-hubs',
+    relatedRoute: ['^/$'],
+    portal: 'only',
+  },
+  {
+    catalog: 'Global Portal',
+    workspace: 'continuous-delivery',
+    type: MenuTypes.Workspace,
+    to: '/settings/hubs',
+    icon: <AiOutlineSetting></AiOutlineSetting>,
+    label: 'Manage Hubs',
+    name: 'portal-manage-hubs',
+    permission: { resource: 'hub:*', action: 'create' },
+    relatedRoute: ['^/settings/hubs'],
+    portal: 'only',
+  },
+  {
+    catalog: 'Global Portal',
+    workspace: 'continuous-delivery',
+    type: MenuTypes.Workspace,
+    to: '/all/releases',
+    icon: <AiOutlineCloudUpload></AiOutlineCloudUpload>,
+    label: 'Rollouts',
+    name: 'portal-releases',
+    experimental: ExperimentalReleases,
+    permission: { resource: 'release:*', action: 'list' },
+    relatedRoute: ['^/all/releases'],
+    portal: 'only',
+  },
   // Provisioning is not built yet: its items show what is coming.
   {
     catalog: 'Provisioning',
@@ -71,6 +119,7 @@ const defaultWorkspaceMenus: Menu[] = [
     catalog: 'Provisioning',
     workspace: 'continuous-delivery',
     type: MenuTypes.Workspace,
+    allHubs: '/all/clusters',
     name: 'provisioning-clusters',
     to: '',
     relatedRoute: [],
@@ -105,6 +154,7 @@ const defaultWorkspaceMenus: Menu[] = [
     workspace: 'continuous-delivery',
     type: MenuTypes.Workspace,
     icon: <FaLayerGroup />,
+    allHubs: '/all/applications',
     name: 'applications',
     label: 'Applications',
     to: '/applications',
@@ -207,6 +257,7 @@ const defaultWorkspaceMenus: Menu[] = [
     to: '/addons',
     icon: <BsPlugin></BsPlugin>,
     label: 'Addons',
+    allHubs: '/all/addons',
     name: 'addon-list',
     permission: { resource: 'addon:*', action: 'list' },
     relatedRoute: ['/addons', /\/manage\/plugins.*/],
@@ -241,6 +292,7 @@ const defaultWorkspaceMenus: Menu[] = [
     to: '/definitions',
     icon: <BsFillFileCodeFill></BsFillFileCodeFill>,
     label: 'Definitions',
+    allHubs: '/all/definitions',
     name: 'definition-list',
     permission: { resource: 'project:?/definition:*', action: 'list' },
     relatedRoute: ['/definitions'],
@@ -265,6 +317,7 @@ const defaultWorkspaceMenus: Menu[] = [
     to: '/clusters',
     icon: <AiOutlineCluster />,
     label: 'Clusters',
+    allHubs: '/all/clusters',
     name: 'cluster-list',
     permission: { resource: 'cluster:*', action: 'list' },
     relatedRoute: ['/clusters'],
@@ -287,6 +340,7 @@ const defaultWorkspaceMenus: Menu[] = [
     to: '/platform/projects',
     icon: <AiFillProject></AiFillProject>,
     label: 'Projects',
+    allHubs: '/all/projects',
     name: 'project-list',
     permission: { resource: 'project:*', action: 'list' },
     relatedRoute: ['/platform/projects$'],
@@ -299,6 +353,7 @@ const defaultWorkspaceMenus: Menu[] = [
     icon: <RiUserSettingsFill></RiUserSettingsFill>,
     label: 'Users',
     name: 'user-list',
+    portal: 'also',
     permission: { resource: 'user:*', action: 'list' },
     relatedRoute: ['/users'],
   },
@@ -310,8 +365,44 @@ const defaultWorkspaceMenus: Menu[] = [
     icon: <BsFileEarmarkPerson></BsFileEarmarkPerson>,
     label: 'Platform Roles',
     name: 'role-list',
+    portal: 'also',
     permission: { resource: 'role:*', action: 'list' },
     relatedRoute: ['^/roles$'],
+  },
+  {
+    catalog: 'Admin',
+    workspace: 'admin',
+    type: MenuTypes.Workspace,
+    to: '/permission-sets',
+    icon: <AiOutlineSafety></AiOutlineSafety>,
+    label: 'Permission Sets',
+    name: 'permission-sets',
+    permission: { resource: 'permissionSet:*', action: 'list' },
+    relatedRoute: ['^/permission-sets$'],
+  },
+  {
+    catalog: 'Admin',
+    workspace: 'admin',
+    type: MenuTypes.Workspace,
+    to: '/service-keys',
+    icon: <AiOutlineApi></AiOutlineApi>,
+    label: 'Service Keys',
+    name: 'service-keys',
+    portal: 'also',
+    permission: { resource: 'serviceKey:*', action: 'list' },
+    relatedRoute: ['^/service-keys$'],
+  },
+  {
+    catalog: 'Admin',
+    workspace: 'admin',
+    type: MenuTypes.Workspace,
+    to: '/integrations',
+    icon: <AiOutlineLink></AiOutlineLink>,
+    label: 'Integrations',
+    name: 'token-integrations',
+    portal: 'also',
+    permission: { resource: 'tokenIntegration:*', action: 'list' },
+    relatedRoute: ['^/integrations$'],
   },
   {
     catalog: 'Admin',
@@ -321,6 +412,7 @@ const defaultWorkspaceMenus: Menu[] = [
     icon: <AiFillSetting></AiFillSetting>,
     label: 'Settings',
     name: 'settings',
+    portal: 'also',
     permission: { resource: 'systemSetting', action: 'update' },
     relatedRoute: ['^/settings$'],
   },
@@ -364,6 +456,8 @@ export interface MenuService {
   loadMenus(workspace: Workspace, user: LoginUserInfo): LeftMenu[];
 
   loadSidebarMenus(user: LoginUserInfo): LeftMenu[];
+  pageMode(portalRoot: boolean): PageMode;
+  pageRefusal(user?: LoginUserInfo): PageRefusal | undefined;
 
   loadProjectMenus(p: Project): Menu[];
 
@@ -390,6 +484,11 @@ export class MenuWrapper implements MenuService {
     if (this.pluginLoaded) {
       return Promise.resolve(this.menus);
     }
+    // A portal has no plugins of its own; each hub's pages load that hub's.
+    return whenServerMode().then(() => (isPortalRoot() ? this.menus : this.loadPlugins()));
+  };
+
+  private loadPlugins = () => {
     return getPluginSrv()
       .listAppPagePlugins()
       .then((plugins) => {
@@ -450,11 +549,18 @@ export class MenuWrapper implements MenuService {
     this.menus
       .filter((menu) => menu.workspace == workspace.name)
       .map((menu) => {
-        if (!checkPermission(menu.permission, '?', user) || !menuShown(menu, customisationService.get())) {
+        const shown = menuAt(menu, isPortalRoot());
+        // Coming soon is the menu as declared: a portal shows a hub's menus greyed, not as unbuilt.
+        if (
+          !shown ||
+          !menuShown(menu, customisationService.get()) ||
+          !checkPermission(shown.permission, '?', user) ||
+          (shown.experimental && !isExperimentalOn(shown.experimental))
+        ) {
           return;
         }
-        const catalog = menus.filter((m) => m.catalog == menu.catalog);
-        const newMenu = Object.assign(menu, { active: this.matchMenu(menu) });
+        const catalog = menus.filter((m) => m.catalog == shown.catalog);
+        const newMenu = Object.assign(shown, { active: this.matchMenu(shown) });
         if (catalog && catalog.length > 0) {
           catalog[0].menus.push(newMenu);
         } else {
@@ -483,6 +589,17 @@ export class MenuWrapper implements MenuService {
         });
       });
     return sections;
+  }
+
+  // pageMode is whether the current page belongs where it was opened.
+  pageMode(portalRoot: boolean): PageMode {
+    return pageMode(this.menus, locationService.getPathName(), portalRoot);
+  }
+
+  // pageRefusal is why the current page is refused as a whole, if it is.
+  pageRefusal(user?: LoginUserInfo): PageRefusal | undefined {
+    const shown = this.menus.map((m) => menuAt(m, isPortalRoot())).filter((m): m is Menu => !!m);
+    return pageRefusal(shown, locationService.getPathName(), user);
   }
 
   matchMenu(menu: Menu): boolean {

@@ -18,6 +18,9 @@ export function pluralOf(word: string): string {
 
 // matchCase writes a replacement in the case of the word it replaces.
 function matchCase(found: string, replacement: string): string {
+  if (!found || !replacement) {
+    return found;
+  }
   if (found === found.toUpperCase() && found !== found.toLowerCase()) {
     return replacement.toUpperCase();
   }
@@ -38,11 +41,24 @@ export function applyTerminology(text: string, terms: Terminology): string {
   if (!text || names.length === 0) {
     return text;
   }
+  // A word renames only to a non-empty singular or plural; a term the
+  // ConfigMap holds without one leaves that form as the UI writes it.
   const words = new Map<string, string>();
   names.forEach((name) => {
-    words.set(pluralOf(name).toLowerCase(), terms[name].plural);
-    words.set(name.toLowerCase(), terms[name].singular);
+    const term = terms[name];
+    if (!/\w/.test(name) || !term) {
+      return;
+    }
+    if (typeof term.plural === 'string' && term.plural.trim()) {
+      words.set(pluralOf(name).toLowerCase(), term.plural);
+    }
+    if (typeof term.singular === 'string' && term.singular.trim()) {
+      words.set(name.toLowerCase(), term.singular);
+    }
   });
+  if (words.size === 0) {
+    return text;
+  }
   // Longest first, so a plural is matched before the singular it contains.
   const alternatives = Array.from(words.keys())
     .sort((a, b) => b.length - a.length)

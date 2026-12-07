@@ -4,6 +4,7 @@ import { Link, routerRedux } from 'dva/router';
 import React from 'react';
 
 import { deployApplication } from '../../api/application';
+import { compactType } from '../../utils/definitionType';
 import { notifyDeployed } from '../../utils/deploy';
 import { listEnvResourceTree, listApplicationServiceAppliedResources } from '../../api/observation';
 import { If } from '../../components/If';
@@ -472,7 +473,7 @@ class ApplicationStatusPage extends React.Component<Props, State> {
                                 <Tag type="normal" size="small" key={`${item.type}-${index}`}>
                                   <div>
                                     <span className={`circle ${traitStateCircle[state]}`} />
-                                    <span>{item.type}</span>
+                                    <span>{compactType(item.type)}</span>
                                   </div>
                                 </Tag>
                               );
@@ -480,11 +481,14 @@ class ApplicationStatusPage extends React.Component<Props, State> {
                               const note =
                                 item.message ||
                                 (state === 'pending' ? i18n.t('Pending: waits for the workload to be healthy') : '');
-                              if (!note) {
+                              // A tag naming a crate's trait by its own name gives its full type on hover.
+                              const full = compactType(item.type) !== item.type ? item.type : '';
+                              if (!note && !full) {
                                 return tag;
                               }
                               return (
                                 <Balloon.Tooltip key={`${item.type}-${index}`} trigger={tag} align="t">
+                                  {full && <div className="trait-full-type">{full}</div>}
                                   {note}
                                 </Balloon.Tooltip>
                               );

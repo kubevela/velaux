@@ -15,6 +15,7 @@ import { Translation } from '../../components/Translation';
 import i18n from '../../i18n';
 import type { ConfigTemplate, Config, LoginUserInfo } from '@velaux/data';
 import { momentDate } from '../../utils/common';
+import { checkPermission } from '../../utils/permission';
 import { allProjects, projectChanged } from '../../utils/currentProject';
 import { locale } from '../../utils/locale';
 import DistributeConfigDialog from '../ProjectSummary/components/Configs/config-distribute';
@@ -133,6 +134,19 @@ class Configs extends Component<Props, State> {
 
   templateOf = (name: string) => this.state.templates.find((t) => t.name === name);
 
+  readsValues = (config: Config) => {
+    const { userInfo } = this.props;
+    if (this.props.scope !== 'project') {
+      return checkPermission({ resource: `config:${config.name}`, action: 'properties' }, '', userInfo);
+    }
+    const project = config.project || this.project();
+    return checkPermission(
+      { resource: `project:${project}/config:${config.name}`, action: 'properties' },
+      project,
+      userInfo
+    );
+  };
+
   render() {
     const { list, templates, template, query, open, isLoading, distribution } = this.state;
     const inProject = this.props.scope === 'project';
@@ -157,8 +171,9 @@ class Configs extends Component<Props, State> {
         key: 'name',
         title: <Translation>Name</Translation>,
         dataIndex: 'name',
+        // The editor shows a config's values, so it opens only for a caller who may read them.
         cell: (v: string, i: number, config: Config) =>
-          config.sensitive || (inProject && config.shared) ? (
+          config.sensitive || (inProject && config.shared) || !this.readsValues(config) ? (
             <span>{v}</span>
           ) : (
             <a

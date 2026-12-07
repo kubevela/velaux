@@ -101,7 +101,7 @@ describe('component list', () => {
     ]);
     expect(options).to.deep.equal([
       { label: 'db', value: 'db', inferred: 'api reads db' },
-      { label: 'Cache(cache)', value: 'cache' },
+      { label: 'Cache (cache)', value: 'cache' },
     ]);
   });
 

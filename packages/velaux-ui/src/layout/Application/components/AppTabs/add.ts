@@ -41,10 +41,18 @@ export function environmentViews(
 ): Array<{ key: string; label: string; to: string; active: (path: string) => boolean }> {
   const status = `${base}/status`;
   const under = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + '/');
+  // A status path is on the view statusMode reads from its first segment, the same view the page draws.
+  const onStatus = (path: string, mode: ReturnType<typeof statusMode>) =>
+    under(path, status) && statusMode(path.slice(status.length).split('/').filter(Boolean)[0]) === mode;
   return [
-    { key: 'overview', label: 'Overview', to: `${status}/overview`, active: (p) => under(p, `${status}/overview`) },
-    { key: 'resources', label: 'Resource Graph', to: status, active: (p) => p === status || p === status + '/' },
-    { key: 'graph', label: 'Application Graph', to: `${status}/graph`, active: (p) => under(p, `${status}/graph`) },
+    { key: 'overview', label: 'Overview', to: `${status}/overview`, active: (p) => onStatus(p, 'overview') },
+    { key: 'resources', label: 'Resource Graph', to: status, active: (p) => onStatus(p, 'resource-graph') },
+    {
+      key: 'graph',
+      label: 'Application Graph',
+      to: `${status}/graph`,
+      active: (p) => onStatus(p, 'application-graph'),
+    },
     { key: 'instances', label: 'Instances', to: `${base}/instances`, active: (p) => under(p, `${base}/instances`) },
     { key: 'logs', label: 'Logs', to: `${base}/logs`, active: (p) => under(p, `${base}/logs`) },
     { key: 'workflow', label: 'Workflow', to: `${base}/workflow`, active: (p) => under(p, `${base}/workflow`) },
@@ -52,11 +60,11 @@ export function environmentViews(
   ];
 }
 
-// statusMode is the status view a URL names: /status/overview, /status/graph,
-// or the resource graph at /status.
+// statusMode is the status view a URL names: /status/overview, /status/graph (or
+// /status/application-graph), or the resource graph at /status (or /status/resource-graph).
 export function statusMode(view?: string): 'overview' | 'resource-graph' | 'application-graph' {
   if (view === 'overview') {
     return 'overview';
   }
-  return view === 'graph' ? 'application-graph' : 'resource-graph';
+  return view === 'graph' || view === 'application-graph' ? 'application-graph' : 'resource-graph';
 }

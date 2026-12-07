@@ -40,6 +40,17 @@
     padding: 2px 8px;
     color: #64748b;
   }
+  flex-wrap: wrap;
+  max-width: 100%;
+  white-space: nowrap;
+  // A redirected trait's tags wrap under its type, so the chip stays in its column.
+  &:has(.redirect-tags) {
+    border-radius: 12px;
+  }
+  .redirect-tags {
+    flex-wrap: nowrap;
+    margin-left: 0;
+  }
   // A trait on an application its addon manages is shown, not opened.
   &.readonly:hover {
     border-color: transparent;

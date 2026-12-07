@@ -23,6 +23,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	common2 "github.com/oam-dev/kubevela/pkg/utils/common"
 	"github.com/stretchr/testify/assert"
@@ -118,4 +119,26 @@ func TestWalkExpressionsRequired(t *testing.T) {
 			return nil
 		}))
 	assert.Equal(t, map[string]bool{"must": true, "may": false}, got)
+}
+
+// A crate's source is read by the name the application gives it.
+func TestExpressionCheckReadsACratesSource(t *testing.T) {
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(&v1beta1.SourceDefinition{
+		ObjectMeta: metav1.ObjectMeta{Name: "sweep-v1alpha1-config", Namespace: velaNS,
+			Labels:      naming.IdentityLabels("sweep", "v1alpha1", "config"),
+			Annotations: map[string]string{naming.AnnoFullNameKey: naming.FullName("sweep", "v1alpha1", "config")}},
+		Spec: v1beta1.SourceDefinitionSpec{Crate: "sweep", APIVersion: "v1alpha1",
+			Schematic: &common.Schematic{CUE: &common.CUE{Template: "parameter: {}\nschema: {data: tier: string}\noutput: {}\n"}}},
+	}).Build()
+	svc := &expressionServiceImpl{enabled: true, KubeClient: cli}
+	app := &model.Application{Name: "shop", Annotations: map[string]string{oam.AnnotationCelExpressions: "true"},
+		Sources: []v1beta1.ApplicationSource{{Name: "cfg", Type: "sweep/v1alpha1/config"}}}
+
+	got, err := svc.Check(context.Background(), app, apisv1.ExpressionCheckRequest{Surface: "component", Value: "$(source.cfg.data.tier)"})
+	require.NoError(t, err)
+	assert.Empty(t, got.Issues)
+	got, err = svc.Check(context.Background(), app, apisv1.ExpressionCheckRequest{Surface: "component", Value: "$(source.cfg.data.nope)"})
+	require.NoError(t, err)
+	require.Len(t, got.Issues, 1)
+	assert.Contains(t, got.Issues[0].Message, "path \"data.nope\" is not declared", "its schema is read")
 }

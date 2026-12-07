@@ -225,6 +225,21 @@ func DriverTest(initTestDs func() (datastore.DataStore, error)) {
 		Expect(err).ToNot(HaveOccurred())
 	})
 
+	It("a put writes a field set back to false or empty", func() {
+		ctx := context.TODO()
+		trust := &model.PortalTrust{Name: fmt.Sprintf("put-zero-%d", time.Now().UnixNano()), PortalKey: "key", AllowNames: true, PortalRoles: model.PortalRolesAll}
+		Expect(driver.Add(ctx, trust)).To(Succeed())
+		trust.PortalKey, trust.AllowNames, trust.PortalRoles = "", false, ""
+		Expect(driver.Put(ctx, trust)).To(Succeed())
+
+		stored := &model.PortalTrust{Name: trust.Name}
+		Expect(driver.Get(ctx, stored)).To(Succeed())
+		Expect(stored.AllowNames).To(BeFalse())
+		Expect(stored.PortalKey).To(BeEmpty())
+		Expect(stored.PortalRoles).To(BeEmpty())
+		Expect(driver.Delete(ctx, stored)).To(Succeed())
+	})
+
 	It("Test list function", func() {
 		var app model.Application
 		list, err := driver.List(context.TODO(), &app, &datastore.ListOptions{Page: -1})

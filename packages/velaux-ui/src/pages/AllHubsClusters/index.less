@@ -1,0 +1,63 @@
+.cluster-details {
+  .cluster-details-head {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .cluster-details-muted {
+    color: #64748b;
+  }
+  .cluster-details-error {
+    color: #b45309;
+  }
+  .cluster-details-reason {
+    color: #b91c1c;
+  }
+  .cluster-details-list {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 8px 16px;
+    margin: 12px 0 20px;
+    dt {
+      color: #64748b;
+    }
+    dd {
+      margin: 0;
+      word-break: break-all;
+    }
+  }
+  .cluster-details-labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    code {
+      padding: 0 6px;
+      background: #f1f5f9;
+      border-radius: 4px;
+    }
+  }
+  .cluster-details-resources h4 {
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .cluster-details-capacity {
+    width: 100%;
+    margin: 8px 0;
+    border-collapse: collapse;
+    th,
+    td {
+      padding: 6px 8px;
+      text-align: left;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    th {
+      color: #64748b;
+      font-weight: 500;
+    }
+  }
+  .cluster-details-open {
+    display: inline-block;
+    margin-top: 16px;
+  }
+}

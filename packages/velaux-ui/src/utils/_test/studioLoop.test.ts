@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 
 import {
+  canAddLoop,
   forEachProblem,
   forEachWarning,
   itemColumns,
@@ -115,5 +116,13 @@ describe('forEachProblem, keyed', () => {
     expect(forEachProblem({ items: [{ k: 'x'.repeat(64) }], key: ['k'] })).to.equal(
       'In item 0, the key is over 63 characters'
     );
+  });
+});
+
+describe('where a loop can be added', () => {
+  it('is at the top level, where the controller runs loops', () => {
+    expect(canAddLoop(undefined, true)).to.equal(true);
+    expect(canAddLoop('rollout', true)).to.equal(false);
+    expect(canAddLoop(undefined, false)).to.equal(false);
   });
 });

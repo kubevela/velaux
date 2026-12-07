@@ -251,8 +251,10 @@
 }
 
 // The user's menu, opened by hovering their name at the foot of the sidebar.
-// It renders outside the sidebar, so it takes no sidebar colours.
+// It renders outside the sidebar, so it takes no sidebar colours but the
+// accent, set on it inline from the customisation, for the avatar.
 .user-flyout {
+  --sb-accent: #3b82f6;
   width: 240px;
   padding: 6px;
   background: #fff;
@@ -331,27 +333,27 @@
   }
 }
 
-// A branded console still credits KubeVela, small in the bottom-right corner.
+// A branded console still credits KubeVela, small at the foot of the
+// sidebar, in the flow so it never covers a page's buttons.
 .powered-by {
-  position: fixed;
-  right: 16px;
-  bottom: 12px;
-  z-index: 10;
-  display: inline-flex;
+  display: flex;
   gap: 5px;
   align-items: center;
-  padding: 3px 8px;
-  color: #64748b !important;
+  margin: 8px 12px 0;
+  padding: 0 14px;
+  color: var(--sb-muted) !important;
   font-size: 11px;
   line-height: 16px;
-  background: rgba(255, 255, 255, 0.9);
-  border: 1px solid #e2e8f0;
-  border-radius: 999px;
   img {
     width: 14px;
     height: 14px;
   }
   &:hover {
-    color: #0f172a !important;
+    color: var(--sb-text-strong) !important;
+  }
+  .collapsed & {
+    justify-content: center;
+    margin: 8px 10px 0;
+    padding: 0;
   }
 }

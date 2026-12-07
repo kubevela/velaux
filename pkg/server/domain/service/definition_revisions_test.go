@@ -56,8 +56,8 @@ func revisionSchema(name, image string) *v1.ConfigMap {
 
 func revisionsService(objs ...client.Object) *definitionServiceImpl {
 	def := &v1beta1.ComponentDefinition{ObjectMeta: metav1.ObjectMeta{Name: "webapp", Namespace: types.DefaultKubeVelaNS}}
-	return &definitionServiceImpl{KubeClient: fake.NewClientBuilder().WithScheme(common2.Scheme).
-		WithObjects(append(objs, def)...).Build()}
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(append(objs, def)...).Build()
+	return &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 }
 
 func TestListDefinitionRevisions(t *testing.T) {
@@ -105,4 +105,5 @@ func TestDefinitionName(t *testing.T) {
 	assert.Equal(t, "webapp", definitionName("webapp@v1.1.0"))
 	assert.Equal(t, "webapp", definitionName("webapp@v2"))
 	assert.Equal(t, "webapp", definitionName("webapp"))
+	assert.Equal(t, "kserve-v1alpha1-inference-service", definitionName("kserve/v1alpha1/inference-service@v2"), "a crate's type names its object")
 }

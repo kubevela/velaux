@@ -191,7 +191,7 @@ class CreatePipeline extends React.Component<PipelineProps, State> {
           defaultProject = project.name;
         }
         projectOptions.push({
-          label: project.alias ? `${project.alias}(${project.name})` : project.name,
+          label: project.alias ? `${project.alias} (${project.name})` : project.name,
           value: project.name,
         });
       }

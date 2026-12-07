@@ -1,0 +1,14 @@
+apiVersion: v2
+name: velaux
+description: VelaUX, the KubeVela UI, as a hub beside KubeVela or as a Global Portal over many hubs.
+type: application
+version: 0.1.0
+appVersion: v1.9.5
+home: https://kubevela.io
+icon: https://static.kubevela.net/images/logos/KubeVela%20-03.png
+keywords:
+  - kubevela
+  - velaux
+  - dashboard
+sources:
+  - https://github.com/kubevela/velaux

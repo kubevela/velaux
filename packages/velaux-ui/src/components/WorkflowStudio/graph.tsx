@@ -18,12 +18,15 @@ import type { WorkflowMode, WorkflowStep, WorkflowStepBase } from '@velaux/data'
 
 import i18n from '../../i18n';
 import { locale } from '../../utils/locale';
+import type { RedirectShown } from '../../utils/redirects';
+import { RedirectTag } from '../RedirectTag';
 import type { StepEdge } from '../PipelineGraph/dependencies';
 import { canMove, forwardWaits, stepEdges } from '../PipelineGraph/dependencies';
 import { StepEdges, stepWidth, useStepLayout } from '../PipelineGraph/layout';
 import { Translation } from '../Translation';
 import { describeItems } from '../PipelineGraph/loop';
 import { addPreview, canDependOn } from './edit';
+import { canAddLoop } from './loop-edit';
 import { loopModeLabel } from './loop-items';
 import '../PipelineGraph/index.less';
 
@@ -44,6 +47,8 @@ type StudioGraphProps = {
   // onLoop opens a top-level step's loop: to make it repeat, or to change or
   // stop its repeating.
   onLoop: (step: WorkflowStep) => void;
+  // loops is whether the controller runs loops, so steps can be made to repeat.
+  loops?: boolean;
   onGroupMode: (group: string, mode: WorkflowMode) => void;
   onMove: (name: string, group: string | undefined, delta: -1 | 1) => void;
   // onLink makes step `to` wait on step `from`; onUnlink stops it.
@@ -52,6 +57,12 @@ type StudioGraphProps = {
   // readOnly draws the steps with none of the controls that change them.
   readOnly?: boolean;
   onResize?: () => void;
+  // stepRedirects is where KubeVela redirected a step type; project is the
+  // project whose definitions the redirect links to.
+  stepRedirects?: (type: string) => RedirectShown[];
+  project?: string;
+  // onUseStepType renames the steps of a redirected type to the definition replacing it.
+  onUseStepType?: (from: string, to: string) => void;
 };
 
 // Drag is a line being drawn from a step's port to the pointer, in the graph's
@@ -285,11 +296,15 @@ export const StudioGraph = (props: StudioGraphProps) => {
     onEdit,
     onDelete,
     onLoop,
+    loops = true,
     onGroupMode,
     onMove,
     onLink,
     onUnlink,
     readOnly,
+    stepRedirects,
+    project,
+    onUseStepType,
     onResize,
   } = props;
   // Lines are drawn and removed by hand only where steps run in parallel: in
@@ -307,18 +322,19 @@ export const StudioGraph = (props: StudioGraphProps) => {
     readOnly ? null : (
       <StepTools
         onDelete={() => onDelete(step.name, group)}
-        onRepeat={!group && !step.forEach ? () => onLoop(step) : undefined}
+        onRepeat={canAddLoop(group, loops) && !step.forEach ? () => onLoop(step) : undefined}
         onMove={mode === 'StepByStep' ? (delta) => onMove(step.name, group, delta) : undefined}
         earlier={canMove(steps, index, -1)}
         later={canMove(steps, index, 1)}
       />
     );
   // addItems are what can be added: no group or loop inside a group, since
-  // only a top-level step can repeat.
+  // only a top-level step can repeat, and no loop where the controller runs
+  // none.
   const addItems: AddItem[] = [
     { key: 'step', label: 'Step', icon: <BsSquare /> },
     { key: 'group', label: 'Group', icon: <BsCollection />, disabled: !!group },
-    { key: 'loop', label: 'Loop', icon: <BsArrowRepeat />, disabled: !!group },
+    ...(loops ? [{ key: 'loop', label: 'Loop', icon: <BsArrowRepeat />, disabled: !canAddLoop(group, loops) }] : []),
   ];
   const kindOf = (key: string): AddAt['kind'] => (key === 'group' ? 'group' : key === 'loop' ? 'loop' : 'step');
   const labelOf = (name: string) => label(steps.find((x) => x.name === name) || { name });
@@ -545,7 +561,18 @@ export const StudioGraph = (props: StudioGraphProps) => {
                       </span>
                     </>
                   ) : (
-                    <span className="step-type">{step.type}</span>
+                    <span className="step-type">
+                      {step.type}
+                      {stepRedirects && (
+                        <RedirectTag
+                          kind="WorkflowStepDefinition"
+                          type={step.type}
+                          redirects={stepRedirects(step.type)}
+                          project={project || ''}
+                          onUse={readOnly || !onUseStepType ? undefined : (to: string) => onUseStepType(step.type, to)}
+                        />
+                      )}
+                    </span>
                   )}
                 </div>
                 {forward
@@ -573,12 +600,16 @@ export const StudioGraph = (props: StudioGraphProps) => {
                       onEdit={onEdit}
                       onDelete={onDelete}
                       onLoop={onLoop}
+                      loops={loops}
                       onGroupMode={onGroupMode}
                       onMove={onMove}
                       onLink={onLink}
                       onUnlink={onUnlink}
                       readOnly={readOnly}
                       onResize={nestedResized}
+                      stepRedirects={stepRedirects}
+                      project={project}
+                      onUseStepType={onUseStepType}
                     />
                   </div>
                 )}

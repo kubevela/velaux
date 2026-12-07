@@ -1,0 +1,60 @@
+// The hub picker matches the project picker beside it.
+.next-select.hub-picker {
+  width: 200px;
+  .next-select-inner {
+    height: 36px;
+    background: #f8fafc !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 8px;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+    &:hover {
+      background: #fff !important;
+      border-color: #cbd5e1 !important;
+    }
+  }
+  .next-input-label {
+    display: inline-flex;
+    align-items: center;
+    padding-left: 12px;
+  }
+  .hub-picker-icon {
+    color: #64748b;
+    font-size: 16px;
+  }
+  .next-select-values,
+  .next-select-values em {
+    color: #0f172a;
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 34px;
+  }
+  .next-select-arrow,
+  .next-icon {
+    color: #94a3b8;
+  }
+}
+
+.hub-picker-region {
+  margin-left: 8px;
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.hub-picker-all {
+  color: #1b58f4;
+  font-weight: 500;
+}
+
+.hub-picker-option {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.hub-picker-version {
+  color: #64748b;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+}

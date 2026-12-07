@@ -14,7 +14,10 @@ export interface DefinitionBase {
   scope?: 'project' | 'global';
   // overridden: a global definition the project has one of its name for.
   overridden?: boolean;
+  // name is the definition object's; type is how an Application names it, its
+  // name or crate/line/name for a crate's.
   name: string;
+  type?: string;
   alias?: string;
   description?: string;
   icon?: string;
@@ -23,6 +26,9 @@ export interface DefinitionBase {
   ownerAddon: string;
   workloadType: string;
   category?: string;
+  // requiresAddon names the addon the definition only works with: pickers
+  // offer it disabled until that addon is enabled.
+  requiresAddon?: string;
 
   component?: any;
   trait?: {
@@ -44,6 +50,21 @@ export interface DefinitionBase {
   abstract?: boolean;
   // extends names the definition this one is built on.
   extends?: string;
+  // replaces are the types the definition declares it replaces: an Application naming one, where no definition has
+  // that name, renders this one instead.
+  replaces?: string[];
+  // deprecated marks a definition labelled deprecated or left out by an addon
+  // upgrade. Unless deprecatedPermitted, it is listed only on the Definitions pages.
+  deprecated?: boolean;
+  // deprecatedPermitted admits a new use of a deprecated definition, with a warning.
+  deprecatedPermitted?: boolean;
+  // deprecatedBy is what left it out, such as "addon fluxcd@4.0.0".
+  deprecatedBy?: string;
+  // retired marks a definition no new use may name.
+  retired?: boolean;
+  // currentLine marks the highest ranking stable line of a crate's definition
+  // installed in more than one line.
+  currentLine?: boolean;
 }
 
 export interface LabelSelectorRequirement {

@@ -282,7 +282,18 @@ func StoreWorkflowRecord(ctx context.Context, dsApp *DataStoreApp, ds datastore.
 		// other database error, return it
 		return err
 	}
-	return ds.Add(ctx, dsApp.Record)
+	// A record is keyed by its name alone, which comes from the publish
+	// version, and two applications can share one: an addon's and the
+	// application its crates install through. The record stored first is
+	// kept, and the rest of the application still syncs.
+	if err := ds.Add(ctx, dsApp.Record); err != nil {
+		if errors.Is(err, datastore.ErrRecordExist) {
+			klog.Warningf("workflow record %s of application %s not stored: another application's has its name", dsApp.Record.Name, pkgutils.Sanitize(dsApp.AppMeta.Name))
+			return nil
+		}
+		return err
+	}
+	return nil
 }
 
 // StoreApplicationRevision will sync the application revision to datastore.

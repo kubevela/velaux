@@ -49,6 +49,7 @@ import (
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
 	"github.com/kubevela/velaux/pkg/server/utils"
+	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
 var _ = Describe("Test authentication service functions", Ordered, func() {
@@ -147,8 +148,10 @@ var _ = Describe("Test authentication service functions", Ordered, func() {
 
 		fmt.Printf("[DEBUG] Creating dex handler with mocked IDToken\n")
 
+		var claims dexClaims
+		Expect(testIDToken.Claims(&claims)).Should(Succeed())
 		dexHandler := dexHandlerImpl{
-			idToken:           testIDToken,
+			claims:            claims,
 			Store:             ds,
 			projectService:    projectService,
 			systemInfoService: sysService,
@@ -286,6 +289,28 @@ var _ = Describe("Test authentication service functions", Ordered, func() {
 		resp, err := localHandler.login(context.Background())
 		Expect(err).Should(BeNil())
 		Expect(resp.Name).Should(Equal("test-login"))
+	})
+
+	It("A disabled user can neither log in nor refresh their token", func() {
+		ctx := context.Background()
+		_, err := userService.CreateUser(ctx, apisv1.CreateUserRequest{
+			Name:     "test-disabled",
+			Email:    "disabled@example.com",
+			Password: "password1",
+		})
+		Expect(err).Should(BeNil())
+		login := apisv1.LoginRequest{Username: "test-disabled", Password: "password1"}
+		before, err := authService.Login(ctx, login)
+		Expect(err).Should(BeNil())
+
+		user, err := userService.GetUser(ctx, "test-disabled")
+		Expect(err).Should(BeNil())
+		Expect(userService.DisableUser(ctx, user)).Should(Succeed())
+
+		_, err = authService.Login(ctx, login)
+		Expect(err).Should(Equal(bcode.ErrUserDisabled))
+		_, err = authService.RefreshToken(ctx, before.RefreshToken)
+		Expect(err).Should(Equal(bcode.ErrUserDisabled))
 	})
 
 	It("Test update dex config", func() {

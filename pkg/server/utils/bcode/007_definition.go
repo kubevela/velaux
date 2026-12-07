@@ -33,3 +33,11 @@ var ErrDefinitionDocUnavailable = NewBcode(400, 70005, "no documentation could b
 
 // ErrDefinitionScope the scope is neither project nor global
 var ErrDefinitionScope = NewBcode(400, 70006, "a definition's scope is project or global")
+
+// ErrDefinitionSpecInvalid is a definition spec to apply that is not a JSON object
+var ErrDefinitionSpecInvalid = NewBcode(400, 70007, "a definition's spec to apply must be an object")
+
+// ErrDefinitionRedirectRefused is a type KubeVela refuses to redirect: more
+// than one definition replaces it, or one's replaces labels and annotation
+// disagree. The message says which.
+var ErrDefinitionRedirectRefused = NewBcode(409, 70008, "the type cannot be redirected to a definition replacing it")
