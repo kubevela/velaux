@@ -20,6 +20,11 @@ env:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the run for its previous push; pushes to branches and tags are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
 
   detect-noop:
@@ -37,7 +42,8 @@ jobs:
         continue-on-error: true
 
   arm64-build-test:
-    runs-on: ubuntu-22.04
+    # An arm64 runner builds the image natively; under QEMU the UI's yarn build took most of the job.
+    runs-on: ubuntu-24.04-arm
     needs: detect-noop
     if: needs.detect-noop.outputs.noop != 'true'
 
@@ -47,8 +53,6 @@ jobs:
         uses: actions/checkout@6ccd57f4c5d15bdc2fef309bd9fb6cc9db2ef1c6
         with:
           submodules: true
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@5927c834f5b4fdf503fca6f4c7eccda82949e1ee
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4fd812986e6c8c2a69e18311145f9371337f27d4
       - name: Build linux/arm64 image
