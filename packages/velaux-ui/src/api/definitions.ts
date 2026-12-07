@@ -1,6 +1,6 @@
 import type { UIParam } from '@velaux/data';
 import { getDomain } from '../utils/common';
-import { typeKey } from '../utils/definitionType';
+import { crateReference, typeKey } from '../utils/definitionType';
 
 import { definition } from './productionLink';
 import { get, put } from './request';
@@ -37,7 +37,9 @@ export function getDefinitionsList(params: {
 
 export function detailDefinition(params: { project: string; where?: DefinitionWhere; name: string; type: string }) {
   const url = base + `${definition}/${typeKey(params.name)}`;
-  return get(url, { params: { type: params.type, ...inProject(params.project, params.where) } }).then((res) => res);
+  return get(url, {
+    params: { type: params.type, reference: crateReference(params.name), ...inProject(params.project, params.where) },
+  }).then((res) => res);
 }
 
 export function updateDefinitionStatus(params: {
@@ -81,9 +83,14 @@ export function getComponentDefinitions(project: string, namespaces?: string[]) 
 
 export function detailComponentDefinition(params: { project: string; name: string; revision?: string }) {
   const _url = `${base + definition}/${typeKey(params.name)}`;
-  return get(_url, { params: { type: 'component', revision: params.revision, ...inProject(params.project) } }).then(
-    (res) => res
-  );
+  return get(_url, {
+    params: {
+      type: 'component',
+      revision: params.revision,
+      reference: crateReference(params.name),
+      ...inProject(params.project),
+    },
+  }).then((res) => res);
 }
 
 export function getPolicyDefinitions(project: string, namespaces?: string[]) {
@@ -95,9 +102,14 @@ export function getPolicyDefinitions(project: string, namespaces?: string[]) {
 
 export function detailPolicyDefinition(params: { project: string; name: string; revision?: string }) {
   const _url = `${base + definition}/${typeKey(params.name)}`;
-  return get(_url, { params: { type: 'policy', revision: params.revision, ...inProject(params.project) } }).then(
-    (res) => res
-  );
+  return get(_url, {
+    params: {
+      type: 'policy',
+      revision: params.revision,
+      reference: crateReference(params.name),
+      ...inProject(params.project),
+    },
+  }).then((res) => res);
 }
 
 export function getSourceDefinitions(project: string, namespaces?: string[]) {
@@ -109,9 +121,14 @@ export function getSourceDefinitions(project: string, namespaces?: string[]) {
 
 export function detailSourceDefinition(params: { project: string; name: string; revision?: string }) {
   const _url = `${base + definition}/${typeKey(params.name)}`;
-  return get(_url, { params: { type: 'source', revision: params.revision, ...inProject(params.project) } }).then(
-    (res) => res
-  );
+  return get(_url, {
+    params: {
+      type: 'source',
+      revision: params.revision,
+      reference: crateReference(params.name),
+      ...inProject(params.project),
+    },
+  }).then((res) => res);
 }
 
 export function getTraitDefinitions(params: { project: string; appliedWorkload: string; namespaces?: string[] }) {
@@ -159,9 +176,14 @@ export function getDefinitionDoc(params: {
 
 export function detailTraitDefinition(params: { project: string; name: string; revision?: string }) {
   const _url = `${base + definition}/${typeKey(params.name)}`;
-  return get(_url, { params: { type: 'trait', revision: params.revision, ...inProject(params.project) } }).then(
-    (res) => res
-  );
+  return get(_url, {
+    params: {
+      type: 'trait',
+      revision: params.revision,
+      reference: crateReference(params.name),
+      ...inProject(params.project),
+    },
+  }).then((res) => res);
 }
 
 // listDefinitionRevisions lists a definition's revisions, newest first.

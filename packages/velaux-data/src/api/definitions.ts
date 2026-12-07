@@ -47,12 +47,15 @@ export interface DefinitionBase {
   abstract?: boolean;
   // extends names the definition this one is built on.
   extends?: string;
+  // replaces are the types the definition declares it replaces: an Application naming one, where no definition has
+  // that name, renders this one instead.
+  replaces?: string[];
   // deprecated marks a definition labelled deprecated or left out by an addon
   // upgrade. Unless deprecatedPermitted, it is listed only on the Definitions pages.
   deprecated?: boolean;
   // deprecatedPermitted admits a new use of a deprecated definition, with a warning.
   deprecatedPermitted?: boolean;
-  // deprecatedBy is the <addon>@<version> whose upgrade left it out.
+  // deprecatedBy is what left it out, such as "addon fluxcd@4.0.0".
   deprecatedBy?: string;
   // retired marks a definition no new use may name.
   retired?: boolean;

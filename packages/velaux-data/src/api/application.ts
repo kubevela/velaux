@@ -70,6 +70,10 @@ export interface DefinitionDetail {
   status: string;
   // outputSchema is a source definition's schema: the value $(source.<name>) reads.
   outputSchema?: any;
+  // type is how an Application names the definition.
+  type?: string;
+  // redirectedFrom is the type asked for when no definition is named for it and this one, replacing it, was found instead.
+  redirectedFrom?: string;
 }
 
 export interface UIParam {
@@ -182,6 +186,20 @@ export interface ApplicationStatus {
   autoUpdate?: boolean;
   // changedOutsideVelaux is whether the spec changed after VelaUX last deployed it, a change KubeVela doesn't roll out.
   changedOutsideVelaux?: boolean;
+  // redirects are the types the Application names that KubeVela renders with the definition replacing them.
+  redirects?: TypeRedirect[];
+}
+
+// TypeRedirect is a type an Application names that KubeVela redirected to the definition declaring it replaces it.
+export interface TypeRedirect {
+  // kind is the kind of definition, such as ComponentDefinition.
+  kind: string;
+  // type is the type as the Application writes it.
+  type: string;
+  // redirectedTo is the replacing definition as Applications name it.
+  redirectedTo: string;
+  // denied is set when the Application's user may not get the replacing definition, so the type does not render.
+  denied?: boolean;
 }
 
 // ApplicationSourceStatus is how one spec.sources binding resolved.

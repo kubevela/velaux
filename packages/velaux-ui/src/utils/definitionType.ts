@@ -46,6 +46,13 @@ export function typeKey(type?: string): string {
   return version ? `${object}@${version}` : object;
 }
 
+// crateReference is a crate's type as an Application writes it, without its
+// pin, which a redirect to the definition replacing it is found by; undefined
+// for a type outside any crate.
+export function crateReference(type?: string): string | undefined {
+  return crateLineOf(type) ? splitType(type).name : undefined;
+}
+
 // typeShortName is a type's own name, without crate, line or pin, for a name a
 // type gives by default.
 export function typeShortName(type?: string): string {

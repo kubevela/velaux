@@ -44,6 +44,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -423,6 +424,7 @@ func applicationStatusFrom(obj *unstructured.Unstructured) (*apisv1.ApplicationS
 		}
 	}
 	status.Dependencies = dependenciesOf(obj, raw)
+	status.Redirects = redirectsOf(status.Conditions)
 	status.Paused = reconciler.IsPaused(obj)
 	annotations := obj.GetAnnotations()
 	status.ReconcileInterval = annotations[oam.AnnotationReconcileInterval]
@@ -438,6 +440,25 @@ func applicationStatusFrom(obj *unstructured.Unstructured) (*apisv1.ApplicationS
 		status.Phase = common.ApplicationDeleting
 	}
 	return status, nil
+}
+
+// redirectedCondition is the condition KubeVela lists an Application's
+// redirected types on; its controller keeps the type unexported.
+const redirectedCondition = "Redirected"
+
+// redirectsOf reads the redirected types off the Redirected condition. KubeVela
+// before 1.12 sets none, so there are none.
+func redirectsOf(conditions []condition.Condition) []apisv1.TypeRedirect {
+	var out []apisv1.TypeRedirect
+	for _, c := range conditions {
+		if c.Type != redirectedCondition || c.Status != corev1.ConditionTrue {
+			continue
+		}
+		for _, r := range appfile.ParseRedirects(c.Message) {
+			out = append(out, apisv1.TypeRedirect{Kind: r.Kind, Type: r.Type, RedirectedTo: r.ReplacedBy, Denied: r.Denied})
+		}
+	}
+	return out
 }
 
 // dependenciesOf is what the Application's components depend on: its
@@ -1392,7 +1413,7 @@ func (c *applicationServiceImpl) GetApplicationComponent(ctx context.Context, ap
 	return &component, nil
 }
 
-func (c *applicationServiceImpl) UpdateComponent(ctx context.Context, _ *model.Application, component *model.ApplicationComponent, req apisv1.UpdateApplicationComponentRequest) (*apisv1.ComponentBase, error) {
+func (c *applicationServiceImpl) UpdateComponent(ctx context.Context, app *model.Application, component *model.ApplicationComponent, req apisv1.UpdateApplicationComponentRequest) (*apisv1.ComponentBase, error) {
 	if req.Alias != nil {
 		component.Alias = *req.Alias
 	}
@@ -1411,6 +1432,13 @@ func (c *applicationServiceImpl) UpdateComponent(ctx context.Context, _ *model.A
 	}
 	if req.Labels != nil {
 		component.Labels = *req.Labels
+	}
+	if req.UseType != nil {
+		if _, err := c.componentDefinition(ctx, app, *req.UseType); err != nil {
+			klog.Warningf("component definition %s get failure. %s", pkgUtils.Sanitize(*req.UseType), err.Error())
+			return nil, bcode.ErrComponentTypeNotSupport
+		}
+		component.Type = *req.UseType
 	}
 	if req.Properties != nil {
 		properties, err := model.NewJSONStructByString(*req.Properties)
@@ -1815,12 +1843,21 @@ func (c *applicationServiceImpl) UpdateApplicationTrait(ctx context.Context, app
 				klog.Errorf("update trait failure,%s", err.Error())
 				return nil, bcode.ErrInvalidProperties
 			}
-			updatedTrait := model.ApplicationTrait{CreateTime: trait.CreateTime, UpdateTime: time.Now(), Properties: properties, Type: trait.Type, Alias: req.Alias, Description: req.Description}
+			newType := trait.Type
+			if req.UseType != "" && req.UseType != trait.Type {
+				for _, other := range comp.Traits {
+					if other.Type == req.UseType {
+						return nil, bcode.ErrTraitAlreadyExist
+					}
+				}
+				newType = req.UseType
+			}
+			updatedTrait := model.ApplicationTrait{CreateTime: trait.CreateTime, UpdateTime: time.Now(), Properties: properties, Type: newType, Alias: req.Alias, Description: req.Description}
 			comp.Traits[i] = updatedTrait
 			if err := c.Store.Put(ctx, &comp); err != nil {
 				return nil, err
 			}
-			return &apisv1.ApplicationTrait{Type: trait.Type, Properties: properties,
+			return &apisv1.ApplicationTrait{Type: updatedTrait.Type, Properties: properties,
 				Alias: updatedTrait.Alias, Description: updatedTrait.Description, CreateTime: updatedTrait.CreateTime, UpdateTime: updatedTrait.UpdateTime}, nil
 		}
 	}

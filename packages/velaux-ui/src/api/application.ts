@@ -17,6 +17,7 @@ import { typeKey } from '../utils/definitionType';
 
 import { application, expressions } from './productionLink';
 import { post, get, rdelete, put } from './request';
+import { renamedComponent } from '../utils/redirects';
 
 interface TraitQuery {
   appName: string;
@@ -226,6 +227,12 @@ export function getApplicationEnvRecords(params: {
       page: params.page || 1,
     },
   }).then((res) => res);
+}
+
+// renameComponentType renames a component's type to the definition replacing it,
+// keeping its properties.
+export function renameComponentType(appName: string, componentName: string, to: string) {
+  return put(`${url}/${appName}/components/${componentName}`, renamedComponent(to)).then((res) => res);
 }
 
 export function updateComponentProperties(

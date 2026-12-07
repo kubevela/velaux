@@ -14,6 +14,7 @@ import {
 import type { ExpressionContext } from '../../../../components/UISchema';
 import type { ExpressionEnv } from '../../../../extends/ExpressionEditor';
 import { detailComponentDefinition } from '../../../../api/definitions';
+import { RedirectedNotice } from '../../../../components/RedirectedNotice';
 import { VersionSelect } from '../../../../components/VersionSelect';
 import { joinType, splitType } from '../../../../utils/definitionVersion';
 import { AwaitingType } from '../../../../components/AwaitingType';
@@ -593,6 +594,7 @@ class ComponentDialog extends React.Component<Props, State> {
                   : []
               }
             >
+              <RedirectedNotice detail={definitionDetail} />
               <Row>
                 <If condition={definitionDetail}>
                   <DefinitionPropertiesForm

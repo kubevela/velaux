@@ -12,6 +12,7 @@ import { If } from '../../../../components/If';
 import Permission from '../../../../components/Permission';
 import { Translation } from '../../../../components/Translation';
 import DefinitionPropertiesForm from '../../../../components/DefinitionPropertiesForm';
+import { RedirectedNotice } from '../../../../components/RedirectedNotice';
 import { propertiesRule } from '../../../../utils/definitionPlugin';
 import type { ExpressionContext } from '../../../../components/UISchema';
 import type { ExpressionEnv } from '../../../../extends/ExpressionEditor';
@@ -326,6 +327,7 @@ class SourceDialog extends React.Component<Props, State> {
           <AwaitingType ready={ready}>
             <Loading visible={loading} style={{ width: '100%' }}>
               <Card contentHeight="auto" style={{ marginTop: '8px' }} title={i18n.t('Source Properties').toString()}>
+                <RedirectedNotice detail={definition} />
                 <If condition={definition && (definition.uiSchema || []).length === 0}>
                   <Message type="notice">
                     <Translation>This source takes no parameters.</Translation>

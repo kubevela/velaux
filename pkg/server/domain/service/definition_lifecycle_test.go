@@ -46,7 +46,7 @@ func TestADefinitionsLifecycleIsReadAsAdmissionReadsIt(t *testing.T) {
 		{name: "in use", refused: false},
 		{name: "deprecated", labels: map[string]string{oam.LabelDefinitionDeprecated: "true"}, deprecated: true, refused: true},
 		{name: "the older spelling", labels: map[string]string{oam.LabelDefinitionDeprecatedCustom: "true"}, deprecated: true, refused: true},
-		{name: "left out by an addon upgrade", annots: map[string]string{oam.AnnotationAddonDeprecatedBy: "fluxcd@4.0.0"}, deprecated: true, by: "fluxcd@4.0.0", refused: true},
+		{name: "left out by an addon upgrade", annots: map[string]string{oam.AnnotationDefinitionDeprecatedBy: "addon:fluxcd@4.0.0"}, deprecated: true, by: "addon fluxcd@4.0.0", refused: true},
 		{name: "deprecated, new uses permitted", labels: map[string]string{oam.LabelDefinitionDeprecated: "true", oam.LabelDefinitionPermitDeprecatedUsage: "true"}, deprecated: true, permitted: true, refused: false},
 		{name: "retired", labels: map[string]string{oam.LabelDefinitionRetired: "true"}, retired: true, refused: true},
 	}

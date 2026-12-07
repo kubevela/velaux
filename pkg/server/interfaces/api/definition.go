@@ -25,6 +25,7 @@ import (
 	restfulspec "github.com/emicklei/go-restful-openapi/v2"
 	restful "github.com/emicklei/go-restful/v3"
 
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/utils/schema"
 
 	"github.com/kubevela/velaux/pkg/server/domain/service"
@@ -75,6 +76,7 @@ func (d *definition) GetWebServiceRoute() *restful.WebService {
 		Param(project).Param(where).
 		Param(ws.QueryParameter("type", "query the definition type").DataType("string")).
 		Param(ws.QueryParameter("revision", "the version to detail, as the revisions list names it; the latest when empty").DataType("string")).
+		Param(ws.QueryParameter("reference", "the type as an Application writes it, <crate>/<line>/<name> for the definition named in the path; a crate's type is redirected by its reference").DataType("string")).
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Returns(200, "create successfully", apis.DetailDefinitionResponse{}).
 		Writes(apis.DetailDefinitionResponse{}).Do(returns500))
@@ -196,7 +198,8 @@ func (d *definition) definitionUsage(req *restful.Request, res *restful.Response
 }
 
 func (d *definition) detailDefinition(req *restful.Request, res *restful.Response) {
-	definition, err := d.DefinitionService.DetailDefinitionAt(scoped(req), req.PathParameter("definitionName"), req.QueryParameter("type"), req.QueryParameter("revision"))
+	name := definitionTypeAsWritten(req.PathParameter("definitionName"), req.QueryParameter("reference"))
+	definition, err := d.DefinitionService.DetailDefinitionAt(scoped(req), name, req.QueryParameter("type"), req.QueryParameter("revision"))
 	if err != nil {
 		bcode.ReturnError(req, res, err)
 		return
@@ -205,6 +208,16 @@ func (d *definition) detailDefinition(req *restful.Request, res *restful.Respons
 		bcode.ReturnError(req, res, err)
 		return
 	}
+}
+
+// definitionTypeAsWritten is the type to detail: reference when it is a crate
+// reference to the object the path names, which the route's permission check
+// read, and the path otherwise.
+func definitionTypeAsWritten(path, reference string) string {
+	if _, _, _, ok := naming.ParseReference(reference); ok && naming.DefinitionNameOf(reference) == path {
+		return reference
+	}
+	return path
 }
 
 func (d *definition) listDefinitionRevisions(req *restful.Request, res *restful.Response) {

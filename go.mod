@@ -357,6 +357,6 @@ replace (
 	sigs.k8s.io/apiserver-network-proxy/konnectivity-client => sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.0.36
 )
 
-replace github.com/oam-dev/kubevela => github.com/briankane/kubevela v0.0.0-20261201125456-25404a1387bd
+replace github.com/oam-dev/kubevela => github.com/briankane/kubevela v0.0.0-20261201220613-a49fb16f41af
 
 replace github.com/kubevela/workflow => github.com/kubevela/workflow v0.8.0-alpha.1.0.20261201111329-0800eb52324f

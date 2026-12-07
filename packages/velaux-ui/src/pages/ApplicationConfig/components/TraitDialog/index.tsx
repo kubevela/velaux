@@ -24,6 +24,7 @@ import { Translation } from '../../../../components/Translation';
 import DefinitionPropertiesForm from '../../../../components/DefinitionPropertiesForm';
 import { propertiesRule } from '../../../../utils/definitionPlugin';
 import { formProperties } from '../../../../utils/formProperties';
+import { RedirectedNotice } from '../../../../components/RedirectedNotice';
 import i18n from '../../../../i18n';
 import { definitionOption } from '../../../../utils/utils';
 import type { ApplicationComponent, DefinitionDetail, Trait, DefinitionBase, EnvBinding } from '@velaux/data';
@@ -259,9 +260,7 @@ class TraitDialog extends React.Component<Props, State> {
 
   transTraitDefinitions() {
     const { traitDefinitions } = this.state;
-    return (traitDefinitions || [])
-      .filter(isUsable)
-      .map((item) => definitionOption(item, i18n.t('current')));
+    return (traitDefinitions || []).filter(isUsable).map((item) => definitionOption(item, i18n.t('current')));
   }
 
   // onDetailsTraitDefinition loads a trait type's form, at the version it is
@@ -497,6 +496,7 @@ class TraitDialog extends React.Component<Props, State> {
                   }
                 >
                   <Loading visible={definitionLoading}>
+                    <RedirectedNotice detail={definitionDetail} />
                     <If condition={definitionDetail}>
                       <FormItem required={true}>
                         <DefinitionPropertiesForm

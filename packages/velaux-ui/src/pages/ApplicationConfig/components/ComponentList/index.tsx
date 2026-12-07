@@ -10,6 +10,7 @@ import type {
   ApplicationComponentBase,
   ComponentDependency,
   Trait,
+  TypeRedirect,
 } from '@velaux/data';
 import { getApplicationComponent } from '../../../../api/application';
 import helm from '../../../../assets/helm.svg';
@@ -17,6 +18,7 @@ import kubernetes from '../../../../assets/kubernetes.svg';
 import terraform from '../../../../assets/terraform.svg';
 import Empty from '../../../../components/Empty';
 import Permission from '../../../../components/Permission';
+import { RedirectTag } from '../../../../components/RedirectTag';
 import { PropertyList } from '../../../../components/RowList';
 import { RowAction } from '../../../../components/RowAction';
 import { StatusBadge } from '../../../../components/StatusBadge';
@@ -26,6 +28,7 @@ import { healthLabels } from '../../../ApplicationList/components/AppStatus/heal
 import { typeKey } from '../../../../utils/definitionType';
 import { dependencyItems } from '../../../../utils/dependencies';
 import { locale } from '../../../../utils/locale';
+import { redirectsFor } from '../../../../utils/redirects';
 import type { ComponentStatusIn } from './model';
 import { componentDependsOn, componentHealth } from './model';
 import './index.less';
@@ -33,14 +36,20 @@ import './index.less';
 type Props = {
   application?: ApplicationBase;
   components: ApplicationComponentBase[];
-  // statuses are the application's status in each env, for health and
-  // dependencies.
-  statuses: Array<ComponentStatusIn & { status?: { dependencies?: ComponentDependency[] } }>;
+  // statuses are the application's status in each env, for health,
+  // dependencies and redirected types.
+  statuses: Array<
+    ComponentStatusIn & { status?: { dependencies?: ComponentDependency[]; redirects?: TypeRedirect[] } }
+  >;
   editComponent: (item: ApplicationComponentBase) => void;
   onDeleteComponent: (name: string) => void;
   onAddTrait: (componentName: string) => void;
   onDeleteTrait: (componentName: string, traitName: string) => void;
   changeTraitStats: (isEditTrait: boolean, traitItem: Trait, componentName: string) => void;
+  // onUseComponentType and onUseTraitType rename a redirected type to the
+  // definition replacing it.
+  onUseComponentType?: (componentName: string, to: string) => void;
+  onUseTraitType?: (componentName: string, trait: Trait, to: string) => void;
 };
 
 function typeIcon(com: ApplicationComponentBase) {
@@ -119,6 +128,17 @@ const ComponentList = (props: Props) => {
                 <span>
                   <span className="row-list-title">{com.alias || com.name}</span>
                   <TypeLabel className="row-list-type" type={com.componentType} />
+                  <RedirectTag
+                    kind="ComponentDefinition"
+                    type={com.componentType}
+                    redirects={redirectsFor(statuses, 'ComponentDefinition', com.componentType)}
+                    project={projectName}
+                    onUse={
+                      application?.readOnly || !props.onUseComponentType
+                        ? undefined
+                        : (to: string) => props.onUseComponentType?.(com.name, to)
+                    }
+                  />
                 </span>
               </span>
               <span className="component-row-health">
@@ -152,10 +172,23 @@ const ComponentList = (props: Props) => {
                     onClick={application?.readOnly ? undefined : () => props.changeTraitStats(true, trait, com.name)}
                   >
                     <TypeLabel type={trait.type} compact />
+                    <RedirectTag
+                      kind="TraitDefinition"
+                      type={trait.type}
+                      redirects={redirectsFor(statuses, 'TraitDefinition', trait.type)}
+                      project={projectName}
+                      onUse={
+                        application?.readOnly || !props.onUseTraitType
+                          ? undefined
+                          : (to: string) => props.onUseTraitType?.(com.name, trait, to)
+                      }
+                    />
                     {!application?.readOnly && (
                       <Permission
                         request={{
-                          resource: `project:${projectName}/application:${appName}/component:${com.name}/trait:${typeKey(trait.type)}`,
+                          resource: `project:${projectName}/application:${appName}/component:${
+                            com.name
+                          }/trait:${typeKey(trait.type)}`,
                           action: 'delete',
                         }}
                         project={projectName}

@@ -17,6 +17,7 @@ import DrawerWithFooter from '../Drawer';
 import { If } from '../If';
 import { Translation } from '../Translation';
 import DefinitionPropertiesForm from '../DefinitionPropertiesForm';
+import { RedirectedNotice } from '../RedirectedNotice';
 import { typeShortName } from '../../utils/definitionType';
 import { propertiesRule } from '../../utils/definitionPlugin';
 import type { ExpressionContext } from '../UISchema';
@@ -218,6 +219,7 @@ class StepForm extends Component<Props, State> {
                         </Button>
                       </div>
                     </If>
+                    <RedirectedNotice detail={definitionDetail} />
                     <UISchemaContext.Provider value={this.context}>
                       <DefinitionPropertiesForm
                         context={{ appName: this.appName() }}

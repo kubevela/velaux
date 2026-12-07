@@ -11,7 +11,7 @@ export interface DefinitionLifecycleMarks {
 export interface DefinitionLifecycle {
   label: 'Retired' | 'Deprecated';
   newUse: 'refused-retired' | 'refused' | 'warned';
-  // by is the <addon>@<version> whose upgrade left it out.
+  // by is what left it out, such as "addon fluxcd@4.0.0".
   by?: string;
 }
 

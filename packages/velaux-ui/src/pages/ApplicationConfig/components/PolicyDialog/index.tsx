@@ -37,6 +37,7 @@ import classNames from 'classnames';
 import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
 import DefinitionPropertiesForm from '../../../../components/DefinitionPropertiesForm';
+import { RedirectedNotice } from '../../../../components/RedirectedNotice';
 import { propertiesRule } from '../../../../utils/definitionPlugin';
 
 import { connect } from 'dva';
@@ -716,6 +717,7 @@ class PolicyDialog extends React.Component<Props, State> {
                   </Button>
                 }
               >
+                <RedirectedNotice detail={policyDefinitionDetail} />
                 <Form.Item required={true}>
                   <DefinitionPropertiesForm
                     context={{ project: this.props.project, appName: this.props.appName }}

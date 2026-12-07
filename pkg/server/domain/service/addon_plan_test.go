@@ -44,17 +44,17 @@ scenarios: {
 	argo: {label: "Installed with Argo CD", when: parameter.installWith == "argo", example: parameter: installWith: "argo"}
 	llm: {label: "LLM serving", when: parameter.llm, example: parameter: llm: true}
 	"llm-no-gateway": {
-		label:   "if the cluster has no Gateway API"
+		qualifier: "if the cluster has no Gateway API"
 		hidden:  true
 		when:    parameter.llm && !parameter.hasGateway
 		example: parameter: {llm: true, hasGateway: false}
 	}
 }
-system: conditional: [{vela: ">=1.12.0", scenario: "argo"}]
+requirements: [{vela: ">=1.12.0", scenario: "argo"}]
 dependencies: [{name: "fluxcd", scenario: "flux"}, {name: "argocd", scenario: "argo"}, {name: "envoy-gateway", scenario: "llm-no-gateway"}]
 definitions: [{name: "kserve/v1alpha1/llm-inference-service", scenario: "llm"}]
 crates: kserve: {
-	lines: [{apiVersion: "v1alpha1", scenario: "llm"}, {apiVersion: "v1beta1"}]
+	lines: {v1alpha1: {scenario: "llm"}, v1beta1: {}}
 	parameters: {serving: parameter.llm, gpus: parameter.gpus}
 }
 `

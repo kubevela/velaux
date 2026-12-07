@@ -6,6 +6,7 @@ import { detailDefinition } from '../../api/definitions';
 import { PageHeader } from '../../components/PageHeader';
 import { PageTab, PageTabs } from '../../components/PageTabs';
 import { StatusBadge } from '../../components/StatusBadge';
+import { Translation } from '../../components/Translation';
 import { definitionPlaceFrom, definitionPlaceQuery } from '../../utils/definitionPlace';
 import type { DefinitionBase, DefinitionMenuType, LoginUserInfo } from '@velaux/data';
 
@@ -101,6 +102,11 @@ class DefinitionDetailsLayout extends Component<Props, State> {
           description={definition?.description}
         >
           {definition?.alias && <span className="page-head-meta">{shownName}</span>}
+          {definition?.replaces && definition.replaces.length > 0 && (
+            <span className="page-head-meta">
+              <Translation>Replaces</Translation>: {definition.replaces.join(', ')}
+            </span>
+          )}
           {typeName && <StatusBadge tone="neutral" label={typeName} />}
           {where && (
             <StatusBadge

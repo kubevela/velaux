@@ -19,6 +19,8 @@ import { setLoop } from './loop-edit';
 import { LoopEditor } from './loop-editor';
 import { conditionScope, stepScope } from './step-scope';
 
+import type { RedirectShown } from '../../utils/redirects';
+import { renamedSteps } from '../../utils/redirects';
 import './index.less';
 
 type Props = {
@@ -33,6 +35,10 @@ type Props = {
   // KubeVela controller runs loops, for a workflow an Application runs.
   loops?: boolean;
   dispatch?: Dispatch<any>;
+  // stepRedirects is where KubeVela redirected a step type, and project the
+  // project whose definitions it links to; unset, steps show no redirects.
+  stepRedirects?: (type: string) => RedirectShown[];
+  project?: string;
   onChange: (steps: WorkflowStep[]) => void;
 };
 type State = {
@@ -162,6 +168,12 @@ class WorkflowStudio extends React.Component<Props, State> {
     this.setState({ steps: setLoop(this.state.steps, loopStep.name, forEach), loopStep: undefined }, this.onChange);
   };
 
+  // onUseStepType renames every step of a redirected type to the definition
+  // replacing it; saving the workflow keeps it.
+  onUseStepType = (from: string, to: string) => {
+    this.setState({ steps: renamedSteps(this.state.steps, from, to) }, this.onChange);
+  };
+
   onGroupMode = (group: string, mode: WorkflowMode) => {
     const steps = this.state.steps.map((s) =>
       s.name === group
@@ -224,6 +236,9 @@ class WorkflowStudio extends React.Component<Props, State> {
                 onLink={this.onLink}
                 onUnlink={this.onUnlink}
                 readOnly={this.props.readOnly}
+                stepRedirects={this.props.stepRedirects}
+                project={this.props.project}
+                onUseStepType={this.onUseStepType}
               />
             </div>
           </Draggable>

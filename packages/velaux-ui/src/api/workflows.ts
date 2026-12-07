@@ -1,6 +1,6 @@
 import type { UpdateWorkflowRequest } from '@velaux/data';
 import { getDomain } from '../utils/common';
-import { typeKey } from '../utils/definitionType';
+import { crateReference, typeKey } from '../utils/definitionType';
 
 import { application, definition } from './productionLink';
 import { get, rdelete, put, post } from './request';
@@ -88,7 +88,11 @@ export function getWorkflowDefinitions(project: string, scope?: 'Application' | 
 
 export function detailWorkflowDefinition(params: { project: string; name: string }) {
   const url = base + `${definition}/${typeKey(params.name)}`;
-  return get(url, { params: { type: 'workflowstep', ...(params.project ? { project: params.project } : {}) } }).then(
-    (res) => res
-  );
+  return get(url, {
+    params: {
+      type: 'workflowstep',
+      reference: crateReference(params.name),
+      ...(params.project ? { project: params.project } : {}),
+    },
+  }).then((res) => res);
 }

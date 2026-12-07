@@ -661,6 +661,23 @@ type ApplicationStatus struct {
 	// ChangedOutsideVelaUX is whether the spec changed after VelaUX last deployed it. KubeVela doesn't roll such a
 	// change out while the publishVersion of that deploy stays.
 	ChangedOutsideVelaUX bool `json:"changedOutsideVelaux,omitempty"`
+	// Redirects are the types the Application names that KubeVela renders with
+	// the definition replacing them, from its Redirected condition.
+	Redirects []TypeRedirect `json:"redirects,omitempty"`
+}
+
+// TypeRedirect is a type an Application names that KubeVela redirected to the
+// definition declaring it replaces it.
+type TypeRedirect struct {
+	// Kind is the kind of definition, such as ComponentDefinition.
+	Kind string `json:"kind"`
+	// Type is the type as the Application writes it.
+	Type string `json:"type"`
+	// RedirectedTo is the replacing definition as Applications name it.
+	RedirectedTo string `json:"redirectedTo"`
+	// Denied is set when the Application's user may not get the replacing
+	// definition, so the type does not render.
+	Denied bool `json:"denied,omitempty"`
 }
 
 // AppliedResource is an object an env's Application applied, and the cluster
@@ -1013,6 +1030,9 @@ type UpdateApplicationComponentRequest struct {
 	Labels      *map[string]string `json:"labels,omitempty"`
 	Properties  *string            `json:"properties,omitempty"`
 	DependsOn   *[]string          `json:"dependsOn" optional:"true"`
+	// UseType renames the component's type, as Use on a redirected type does:
+	// the properties stay as written.
+	UseType *string `json:"useType,omitempty" optional:"true"`
 }
 
 // DetailComponentResponse detail component response body
@@ -1171,6 +1191,10 @@ type DetailDefinitionResponse struct {
 	// OutputSchema is a source definition's `schema`: the value an
 	// Application reads with $(source.<name>).
 	OutputSchema *openapi3.Schema `json:"outputSchema,omitempty"`
+	// RedirectedFrom is the type asked for when no definition is named for it
+	// and this definition, which declares it replaces that type, was found
+	// instead, as KubeVela renders an Application naming it.
+	RedirectedFrom string `json:"redirectedFrom,omitempty"`
 }
 
 // UpdateUISchemaRequest the request body struct about updated ui schema
@@ -1233,6 +1257,10 @@ type DefinitionBase struct {
 	Abstract bool `json:"abstract,omitempty"`
 	// Extends names the definition this one is built on.
 	Extends string `json:"extends,omitempty"`
+	// Replaces are the types the definition declares it replaces: an
+	// Application naming one, where no definition has that name, renders this
+	// one instead.
+	Replaces []string `json:"replaces,omitempty"`
 	// Deprecated marks a definition labelled deprecated, or left out by an
 	// addon upgrade. Unless DeprecatedPermitted, a new use of it is refused, so
 	// it is listed only for those asking for every definition.
@@ -1240,7 +1268,7 @@ type DefinitionBase struct {
 	// DeprecatedPermitted admits a new use of a deprecated definition, with a
 	// warning.
 	DeprecatedPermitted bool `json:"deprecatedPermitted,omitempty"`
-	// DeprecatedBy is the <addon>@<version> whose upgrade left it out.
+	// DeprecatedBy is what left it out, as a person reads it: "addon fluxcd@4.0.0" or "crate kit@1.0.0".
 	DeprecatedBy string `json:"deprecatedBy,omitempty"`
 	// Retired marks a definition no new use may name, and whose existing
 	// Applications stop reconciling.
@@ -1665,6 +1693,8 @@ type UpdateApplicationTraitRequest struct {
 	Alias       string `json:"alias,omitempty" validate:"checkalias" optional:"true"`
 	Description string `json:"description,omitempty" optional:"true"`
 	Properties  string `json:"properties"`
+	// UseType renames the trait's type, as Use on a redirected type does.
+	UseType string `json:"useType,omitempty" optional:"true"`
 }
 
 // ApplicationTrait application trait

@@ -102,15 +102,15 @@ func planRows(pkg *pkgaddon.InstallPackage, installed func(string) (bool, string
 	labels := func(names []string) string {
 		out := make([]string, 0, len(names))
 		for _, n := range names {
-			if c != nil && c.Scenarios[n].Label != "" {
-				out = append(out, c.Scenarios[n].Label)
+			if c != nil && c.Scenarios[n].Title() != "" {
+				out = append(out, c.Scenarios[n].Title())
 			} else {
 				out = append(out, n)
 			}
 		}
 		return strings.Join(out, " or ")
 	}
-	// A hidden scenario's label is a condition ("if the cluster has no
+	// A hidden scenario's qualifier is a condition ("if the cluster has no
 	// Gateway API"), so it is not prefixed.
 	why := func(from string, scenarios []string) string {
 		switch {

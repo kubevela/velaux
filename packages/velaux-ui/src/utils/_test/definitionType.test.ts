@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 
-import { crateLineOf, definitionObject, compactType, typeKey, typeShortName } from '../definitionType';
+import { crateLineOf, definitionObject, compactType, crateReference, typeKey, typeShortName } from '../definitionType';
 
 describe('definitionType', () => {
   it('names the object a type resolves to', () => {
@@ -52,5 +52,17 @@ describe('compactType', () => {
     expect(compactType('scaler')).to.equal('scaler');
     expect(compactType('scaler@v2')).to.equal('scaler');
     expect(compactType('a/latest/b')).to.equal('a/latest/b');
+  });
+});
+
+describe('crateReference', () => {
+  it('is a crate type as written, without its pin', () => {
+    expect(crateReference('kit/v1alpha1/web')).to.equal('kit/v1alpha1/web');
+    expect(crateReference('kit/v1alpha1/web@v2')).to.equal('kit/v1alpha1/web');
+  });
+  it('is nothing for any other type', () => {
+    expect(crateReference('webservice')).to.equal(undefined);
+    expect(crateReference('v1/bucket')).to.equal(undefined);
+    expect(crateReference(undefined)).to.equal(undefined);
   });
 });

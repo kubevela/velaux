@@ -26,6 +26,7 @@ import (
 	"github.com/kubevela/pkg/util/stringtools"
 
 	"github.com/oam-dev/kubevela/pkg/appfile"
+	"github.com/oam-dev/kubevela/pkg/crate/naming"
 	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
 	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/oam"
@@ -387,10 +388,13 @@ func convertDefinitionBase(def unstructured.Unstructured, kind string) (*apisv1.
 	}
 	lifecycle := oam.LifecycleOf(def.GetLabels(), def.GetAnnotations())
 	definition.Deprecated, definition.DeprecatedPermitted = lifecycle.Deprecated, lifecycle.Permitted
-	definition.DeprecatedBy, definition.Retired = lifecycle.By, lifecycle.Retired
+	definition.DeprecatedBy, definition.Retired = lifecycle.ByText(), lifecycle.Retired
 	// Read from the object, not the typed spec: older KubeVela types predate them.
 	definition.Abstract, _, _ = unstructured.NestedBool(def.Object, "spec", "abstract")
 	definition.Extends, _, _ = unstructured.NestedString(def.Object, "spec", "extends")
+	// A claim whose labels and annotation disagree redirects nothing in KubeVela,
+	// so it lists nothing.
+	definition.Replaces, _ = naming.ReplacesOf(def.GetLabels(), def.GetAnnotations())
 	// Set OwnerAddon field
 	for _, ownerRef := range def.GetOwnerReferences() {
 		if strings.HasPrefix(ownerRef.Name, addon.AddonAppPrefix) {
@@ -446,8 +450,32 @@ func (d *definitionServiceImpl) DetailDefinition(ctx context.Context, name, defT
 
 // DetailDefinitionAt is a definition's detail with the parameters of one of its
 // versions: the controller writes each revision's schema beside the latest's,
-// as <type>-schema-<name>-<version>.
+// as <type>-schema-<name>-<version>. name is an object name or a type as an
+// Application writes it, a crate's as <crate>/<line>/<name>. A name no
+// definition has, asked for without a version, is the definition replacing
+// it, as KubeVela redirects it; a claim names a crate's type by its reference.
 func (d *definitionServiceImpl) DetailDefinitionAt(ctx context.Context, name, defType, version string) (*apisv1.DetailDefinitionResponse, error) {
+	detail, err := d.detailDefinitionAt(ctx, naming.DefinitionNameOf(name), defType, version)
+	if !errors.Is(err, bcode.ErrDefinitionNotFound) || version != "" {
+		return detail, err
+	}
+	_, kind, _ := getKindAndVersion(defType)
+	claimer, scope, found, rerr := d.definitionReplacing(ctx, kind, name)
+	if rerr != nil {
+		return nil, rerr
+	}
+	if !found {
+		return nil, err
+	}
+	detail, err = d.detailDefinitionAt(WithDefinitionScope(ctx, scope), claimer, defType, "")
+	if err != nil {
+		return nil, err
+	}
+	detail.RedirectedFrom = name
+	return detail, nil
+}
+
+func (d *definitionServiceImpl) detailDefinitionAt(ctx context.Context, name, defType, version string) (*apisv1.DetailDefinitionResponse, error) {
 	def := &unstructured.Unstructured{}
 	apiVersion, kind, err := getKindAndVersion(defType)
 	if err != nil {
