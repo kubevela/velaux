@@ -221,6 +221,9 @@ func (p *projectServiceImpl) DeleteProject(ctx context.Context, name string) err
 			return err
 		}
 	}
+	if err := deleteProjectDistributions(ctx, p.K8sClient, name); err != nil {
+		return err
+	}
 	if err := p.Store.Delete(ctx, &model.Project{Name: name}); err != nil {
 		return err
 	}

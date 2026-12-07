@@ -364,6 +364,7 @@ func (n *project) GetWebServiceRoute() *restful.WebService {
 		Filter(n.RbacService.CheckPerm("project/config", "distribute")).
 		Param(ws.PathParameter("projectName", "identifier of the project").DataType("string").Required(true)).
 		Param(ws.PathParameter("distributionName", "identifier of the distribution").DataType("string").Required(true)).
+		Param(ws.QueryParameter("keepCopies", "leave the copies in the targets rather than delete them").DataType("boolean")).
 		Returns(200, "OK", apis.EmptyResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Writes(apis.EmptyResponse{}))
@@ -955,7 +956,8 @@ func (n *project) listDistributions(req *restful.Request, res *restful.Response)
 }
 
 func (n *project) deleteDistribution(req *restful.Request, res *restful.Response) {
-	err := n.ConfigService.DeleteConfigDistribution(req.Request.Context(), req.PathParameter("projectName"), req.PathParameter("distributionName"))
+	keepCopies := req.QueryParameter("keepCopies") == "true"
+	err := n.ConfigService.DeleteConfigDistribution(req.Request.Context(), req.PathParameter("projectName"), req.PathParameter("distributionName"), keepCopies)
 	if err != nil {
 		bcode.ReturnError(req, res, err)
 		return

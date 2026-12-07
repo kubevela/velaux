@@ -69,3 +69,9 @@ var ErrPropertiesTwice = NewBcode(400, 16014, "a config takes its properties inl
 // ErrPropertiesFromNeedsConfig means a config of a legacy template, kept as a Secret VelaUX
 // writes, was asked to take its properties from another Secret.
 var ErrPropertiesFromNeedsConfig = NewBcode(400, 16015, "only a config of a ConfigTemplate can take its properties from a Secret")
+
+// ErrDistributionConfig means a distribution named a config outside its project's namespace.
+var ErrDistributionConfig = NewBcode(400, 16016, "a distribution may send only its project's configs")
+
+// ErrDistributionTarget means a distribution named a target that is not its project's.
+var ErrDistributionTarget = NewBcode(400, 16017, "a distribution may go only to its project's targets")

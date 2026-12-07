@@ -1,13 +1,27 @@
-import { Button, Select } from '@alifd/next';
+import { Button, Message, Select } from '@alifd/next';
 import React from 'react';
+import type { TargetCluster } from '@velaux/data';
 
 import { getClusterList } from '../../api/cluster';
-import { getApplicationDetails } from '../../api/application';
-import { getConfigs, getProjectConfigs } from '../../api/config';
+import { getApplicationDetails, getApplicationEnvbinding } from '../../api/application';
+import {
+  applyProjectConfigDistribution,
+  getConfigs,
+  getProjectConfigDistributions,
+  getProjectConfigs,
+} from '../../api/config';
 import { getEnvs } from '../../api/env';
 import { getChartVersions } from '../../api/repository';
 import { chartPrefix, chartSource, matchingVersions, versionOptions } from '../../utils/chartSource';
+import {
+  distributionName,
+  distributionRefusal,
+  distributionTargets,
+  reachesAll,
+  targetNamespaces,
+} from '../../utils/configDistribution';
 import { configList, configScope, configTemplates, mergeConfigs, ownConfigs } from '../../utils/configSource';
+import i18n from '../../i18n';
 import { locale } from '../../utils/locale';
 import Permission from '../../components/Permission';
 import { Translation } from '../../components/Translation';
@@ -33,8 +47,10 @@ type State = {
   loading: boolean;
   // refused is set when the list could not be read, so the value is typed.
   refused?: boolean;
-  // project is the project a configs source reads, none for the shared ones.
+  // project is the project a configs source reads, none for the shared ones,
+  // and projectNamespace the namespace its Configs live in.
   project?: string;
+  projectNamespace?: string;
   creating?: boolean;
 };
 
@@ -94,12 +110,14 @@ class OptionsFromSelect extends React.Component<Props, State> {
   loadConfigs = async (source: string): Promise<Named[]> => {
     try {
       let project: string | undefined;
+      let projectNamespace: string | undefined;
       if (this.props.appName && configScope(source) !== 'shared') {
         const app: any = await getApplicationDetails({ name: this.props.appName, customError: true });
         project = app?.project?.name;
+        projectNamespace = app?.project?.namespace;
       }
       const where = configList(configScope(source), project);
-      this.setState({ project: where.project });
+      this.setState({ project: where.project, projectNamespace });
       const lists = await Promise.all(
         configTemplates(source).map((template) =>
           where.project
@@ -120,8 +138,64 @@ class OptionsFromSelect extends React.Component<Props, State> {
   created = (name?: string) => {
     this.setState({ creating: false });
     this.load();
-    if (name && this.props.onChange) {
-      this.props.onChange(name);
+    if (name) {
+      this.pick(name);
+    }
+  };
+
+  // pick sets the value; a namespace-scoped Config is also sent to the
+  // application's targets, so its Secret is there when the application runs.
+  pick = (value: any) => {
+    if (this.props.onChange) {
+      this.props.onChange(value);
+    }
+    if (typeof value === 'string' && value && configScope(this.props.source) === 'namespace') {
+      this.distribute(value);
+    }
+  };
+
+  distribute = async (name: string) => {
+    const { appName } = this.props;
+    const { project, projectNamespace } = this.state;
+    if (!appName || !project || !projectNamespace) {
+      return;
+    }
+    let targets: TargetCluster[] = [];
+    try {
+      const [envs, dists]: any[] = await Promise.all([
+        getApplicationEnvbinding({ appName }),
+        getProjectConfigDistributions({ projectName: project, customError: true }),
+      ]);
+      const existing = (dists?.distributions || []).find((d: any) => d.name === distributionName(name));
+      targets = distributionTargets(envs?.envBindings || [], existing);
+      if (targets.length === 0 || reachesAll(targets, existing)) {
+        return;
+      }
+      await applyProjectConfigDistribution(
+        project,
+        { name: distributionName(name), targets, configs: [{ name, namespace: projectNamespace }] },
+        true
+      );
+      Message.success(i18n.t('The config is sent to the application targets').toString());
+    } catch (err) {
+      const namespaces = targetNamespaces(targets);
+      if (distributionRefusal(err) === 'restricted') {
+        Message.warning({
+          content: i18n
+            .t(
+              "This cluster restricts ref-objects, so VelaUX can't copy the Config to {{namespaces}}. Ask a platform admin, or create the Config in {{namespaces}}.",
+              { namespaces }
+            )
+            .toString(),
+          duration: 10000,
+        });
+        return;
+      }
+      Message.warning(
+        i18n
+          .t('The config could not be sent to the application targets; distribute it from the project Configs')
+          .toString()
+      );
     }
   };
 
@@ -185,7 +259,7 @@ class OptionsFromSelect extends React.Component<Props, State> {
       <Select
         id={id}
         value={value}
-        onChange={onChange}
+        onChange={configScope(source) === 'namespace' ? this.pick : onChange}
         disabled={disabled}
         placeholder={placeholder}
         locale={locale().Select}
