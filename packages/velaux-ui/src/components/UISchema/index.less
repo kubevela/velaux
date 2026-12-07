@@ -1,13 +1,15 @@
 .ui-schema-container,
 .group-container {
   .next-form-item {
+    margin-bottom: 14px;
     .next-form-item-control {
       width: 100%;
     }
     .next-form-item-label {
       label {
-        color: #333;
-        font-weight: bold;
+        color: #1f2937;
+        font-weight: 600;
+        font-size: 13px;
       }
     }
   }
@@ -28,12 +30,53 @@
 }
 
 // Descriptions sit in the extra slot, so a validation message shows beside
-// them; they keep the look of help text.
+// them; they keep the look of help text, one line until more is pressed.
 .ui-schema-description {
-  color: #999;
-  font-size: 12px;
-  line-height: 1.5;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  min-width: 0;
   margin-top: 4px;
+  color: #6b7280;
+  font-size: 12.5px;
+  line-height: 1.5;
+  .ui-schema-description-text {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+  &.clamped .ui-schema-description-text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .ui-schema-more {
+    flex: none;
+    color: #1d4ed8;
+    font-weight: 500;
+    cursor: pointer;
+  }
+}
+
+// Fields sit in a grid: short widgets share a row, as many as fit at 240px or
+// wider, and any other field takes the whole row. A column too narrow for two
+// short fields gives every field a row of its own.
+.ui-schema-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(~'min(240px, 100%)', 1fr));
+  column-gap: 12px;
+  width: 100%;
+  > .ui-schema-wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.ui-schema-field {
+  min-width: 0;
+  padding: 0 4px;
+}
+
+.ui-schema-section {
+  margin-bottom: 16px;
 }
 
 .ui-schema-docs {
@@ -95,9 +138,30 @@
   width: 100%;
   margin: 4px 0 8px;
   .ui-schema-advanced-label {
-    color: #333;
-    font-weight: 600;
-    font-size: 14px;
+    color: #4b5563;
+    font-weight: 500;
+    font-size: 13px;
+  }
+}
+
+// The Add button of every list widget: left-aligned and dashed, under its rows.
+// It names Fusion's button type too, to outrank Fusion's own border and fill.
+.next-btn.next-btn-normal.ui-schema-add {
+  color: #1d4ed8;
+  font-weight: 500;
+  background: transparent;
+  border: 1px dashed #9ca3af;
+  border-radius: 6px;
+  // Fusion's own ::before is a zero-width alignment strut; this one is text.
+  &::before {
+    width: auto;
+    height: auto;
+    margin-right: 4px;
+    vertical-align: baseline;
+    content: '+';
+  }
+  &:hover {
+    border-color: #1d4ed8;
   }
 }
 
@@ -108,7 +172,8 @@
 
 .ui-schema-container > .next-divider-hoz {
   width: 100%;
-  margin: 8px 0 12px;
+  margin: 4px 0 8px;
+  border-color: #f3f4f6;
 }
 
 .ui-schema-preview {
@@ -118,18 +183,72 @@
   margin-top: 4px;
 }
 
+// A oneOf's choices: one line per label, the buttons wrapping onto further
+// rows when they do not fit, with More after them.
 .ui-schema-one-of {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 8px;
   margin: 0 4px 12px;
 }
 
 .ui-schema-one-of .next-radio-group {
   display: inline-flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  row-gap: 8px;
+  max-width: 100%;
+}
+
+.ui-schema-one-of .next-radio-button,
+.ui-schema-one-of .next-radio-button .next-radio-label {
+  white-space: nowrap;
 }
 
 .ui-schema-one-of-more.chosen .next-select-inner {
   border-color: var(--primary-color, #1b58f4);
+}
+
+// A top-level form's tabs: General first, then each section, list and larger
+// group. A tab holding a required field is starred, one holding an error dotted.
+.ui-schema-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 4px 16px;
+  border-bottom: 1px solid #e5e7eb;
+  .ui-schema-tab {
+    position: relative;
+    margin-bottom: -1px;
+    padding: 8px 14px;
+    color: #4b5563;
+    font-weight: 500;
+    font-size: 13.5px;
+    white-space: nowrap;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    &:hover {
+      color: #111827;
+    }
+    &.active {
+      color: #1d4ed8;
+      border-bottom-color: #1d4ed8;
+    }
+    &.has-error::after {
+      position: absolute;
+      top: 6px;
+      right: 4px;
+      width: 7px;
+      height: 7px;
+      background: #dc2626;
+      border-radius: 50%;
+      content: '';
+    }
+  }
+  .ui-schema-tab-required {
+    margin-left: 2px;
+    color: #b91c1c;
+  }
 }

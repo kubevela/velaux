@@ -75,6 +75,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   addonDetailInfo?: Addon;
   loading: boolean;
   status: 'disabled' | 'enabled' | 'enabling' | 'suspend' | 'disabling' | '';
@@ -281,6 +283,10 @@ class AddonDetailDialog extends React.Component<Props, State> {
   };
 
   onEnable = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onEnable);
+      return;
+    }
     this.form.validate((errors: any, values: any) => {
       if (errors) {
         return;
@@ -290,6 +296,10 @@ class AddonDetailDialog extends React.Component<Props, State> {
   };
 
   onUpgrade = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onUpgrade);
+      return;
+    }
     this.form.validate((errors: any, values: any) => {
       if (errors) {
         return;
@@ -696,6 +706,7 @@ class AddonDetailDialog extends React.Component<Props, State> {
                 <Row>
                   {this.state.mode && schema && (
                     <UISchema
+                      submitted={this.state.submitted}
                       {...this.form.init(`properties`, {
                         rules: [
                           {

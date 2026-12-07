@@ -69,7 +69,7 @@ class KVList extends React.Component<Props, State> {
             />
           </div>
         ))}
-        <Button disabled={disabled} size="small" type="secondary" onClick={() => this.change(addKVRow)}>
+        <Button className="ui-schema-add" disabled={disabled} size="small" onClick={() => this.change(addKVRow)}>
           <Translation>Add Item</Translation>
         </Button>
       </div>

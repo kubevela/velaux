@@ -57,6 +57,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   // propertiesValid is whether the properties form can be saved as it stands.
   propertiesValid?: boolean;
   definitions: DefinitionBase[];
@@ -189,6 +191,10 @@ class SourceDialog extends React.Component<Props, State> {
   };
 
   onSubmit = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmit);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -344,6 +350,7 @@ class SourceDialog extends React.Component<Props, State> {
                 <If condition={definition && (definition.uiSchema || []).length > 0}>
                   <Form.Item required={true}>
                     <DefinitionPropertiesForm
+                      submitted={this.state.submitted}
                       context={{ project: this.props.project, appName: this.props.appName }}
                       key={definition?.name}
                       {...init('properties', {

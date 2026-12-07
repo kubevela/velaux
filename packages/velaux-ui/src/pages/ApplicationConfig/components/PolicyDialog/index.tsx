@@ -70,6 +70,8 @@ type PolicyItem = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   // propertiesValid is whether the properties form can be saved as it stands.
   propertiesValid?: boolean;
   items: PolicyItem[];
@@ -287,6 +289,10 @@ class PolicyDialog extends React.Component<Props, State> {
   };
 
   onSubmitCreate = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmitCreate);
+      return;
+    }
     const { selectedPolicyItem } = this.state;
     if (!selectedPolicyItem) {
       return;
@@ -344,6 +350,10 @@ class PolicyDialog extends React.Component<Props, State> {
   };
 
   onSubmitUpdate = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmitUpdate);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -723,6 +733,7 @@ class PolicyDialog extends React.Component<Props, State> {
                 <RedirectedNotice detail={policyDefinitionDetail} />
                 <Form.Item required={true}>
                   <DefinitionPropertiesForm
+                    submitted={this.state.submitted}
                     context={{ project: this.props.project, appName: this.props.appName }}
                     key={policyDefinitionDetail?.name}
                     {...init('properties', {

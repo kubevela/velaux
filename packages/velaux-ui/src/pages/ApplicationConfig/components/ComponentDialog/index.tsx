@@ -70,6 +70,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   // propertiesValid is whether the properties form can be saved as it stands.
   propertiesValid?: boolean;
   expressionEnv?: ExpressionEnv;
@@ -204,6 +206,10 @@ class ComponentDialog extends React.Component<Props, State> {
   };
 
   onSubmitCreate = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmitCreate);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -352,6 +358,10 @@ class ComponentDialog extends React.Component<Props, State> {
   };
 
   onSubmitEditComponent = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onSubmitEditComponent);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -607,6 +617,7 @@ class ComponentDialog extends React.Component<Props, State> {
               <Row>
                 <If condition={definitionDetail}>
                   <DefinitionPropertiesForm
+                    submitted={this.state.submitted}
                     context={{ project: this.props.project, appName: this.props.appName }}
                     {...init('properties', {
                       rules: [

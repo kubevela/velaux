@@ -4,35 +4,11 @@
       display: flex;
       align-items: center;
       margin-bottom: 8px;
-      padding: 10px 20px;
-      background-color: #fff;
-      border: 1px solid #e2e2e2;
-      border-radius: 4px;
+      padding: 0;
+      background-color: transparent;
       .struct-item-content {
         width: 100%;
       }
-      .struct-item-content > .next-form {
-        .next-form-item {
-          display: flex;
-          margin-right: 12px;
-          margin-bottom: 0;
-          .next-form-item-help {
-            display: none;
-            overflow: hidden;
-            text-overflow: ellipsis;
-          }
-          &:last-child {
-            margin-right: 0;
-          }
-          .next-form-item-label {
-            flex: 0 0 85px;
-            overflow: hidden;
-            white-space: nowrap;
-            text-overflow: ellipsis;
-          }
-        }
-      }
-
       .remove-option-container {
         flex: 0 0 36px;
         text-align: center;
@@ -48,10 +24,8 @@
   }
 
   .struct-plan-option {
-    text-align: right;
-    .next-btn {
-      border-radius: 20px;
-    }
+    margin-bottom: 8px;
+    text-align: left;
   }
 }
 

@@ -154,7 +154,7 @@ class Numbers extends React.Component<Props, State> {
           />
         ))}
         <div className="add-btn-container">
-          <Button disabled={disabled} size="small" onClick={this.addInputItem} ghost="light">
+          <Button className="ui-schema-add" disabled={disabled} size="small" onClick={this.addInputItem}>
             <Translation>Add</Translation>
           </Button>
         </div>

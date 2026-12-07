@@ -44,6 +44,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   definitionDetail?: DefinitionDetail;
   definitionLoading: boolean;
   propertiesMode: 'native' | 'code';
@@ -139,6 +141,10 @@ class StepForm extends Component<Props, State> {
   // collect validates the form and hands over the step with its values, or
   // nothing while any is invalid.
   collect = (done: (step?: WorkflowStepBase) => void) => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, () => this.collect(done));
+      return;
+    }
     this.field.validate((error, values) => {
       done(error ? undefined : { ...this.props.step, ...(values as Partial<WorkflowStepBase>) });
     });
@@ -222,6 +228,7 @@ class StepForm extends Component<Props, State> {
                     <RedirectedNotice detail={definitionDetail} />
                     <UISchemaContext.Provider value={this.context}>
                       <DefinitionPropertiesForm
+                        submitted={this.state.submitted}
                         context={{ appName: this.appName() }}
                         {...init('properties', {
                           rules: [

@@ -2,6 +2,7 @@ import { Button, Field, Loading, Message, Table } from '@alifd/next';
 import { connect } from 'dva';
 import { Link } from 'dva/router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AiOutlineDownload } from 'react-icons/ai';
 import { HiOutlineRefresh } from 'react-icons/hi';
 
@@ -83,6 +84,8 @@ const ReportsView = (props: { currentProject?: { current: string; resolved: bool
   const track = useMemo(() => latestOnly(), []);
   const field = Field.useField();
   const form = useRef<UISchema>(null);
+  // submitted says a run was tried, so the parameters show every error.
+  const [submitted, setSubmitted] = useState(false);
   const report = catalogue.find((r) => key(r) === selected);
 
   useEffect(() => {
@@ -123,6 +126,7 @@ const ReportsView = (props: { currentProject?: { current: string; resolved: bool
   );
   useEffect(() => {
     field.reset();
+    setSubmitted(false);
     run();
   }, [field, run]);
 
@@ -132,6 +136,7 @@ const ReportsView = (props: { currentProject?: { current: string; resolved: bool
       run(values);
       return;
     }
+    flushSync(() => setSubmitted(true));
     form.current.validate((error?: string) => !error && run(values));
   };
 
@@ -250,10 +255,10 @@ const ReportsView = (props: { currentProject?: { current: string; resolved: bool
                   key={selected}
                   {...field.init('parameters')}
                   ref={form}
+                  submitted={submitted}
                   uiSchema={report.parameters}
                   definition={{ type: 'report', name: report.id, description: report.description }}
                   mode="new"
-                  maxColSpan={12}
                 />
                 <Button type="primary" onClick={runWithParameters}>
                   <Translation>Run</Translation>

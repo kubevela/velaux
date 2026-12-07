@@ -29,6 +29,8 @@ type Props = {
 };
 
 type State = {
+  // submitted says a save was tried, so the form shows every error.
+  submitted?: boolean;
   // propertiesValid is whether the properties form can be saved as it stands.
   propertiesValid?: boolean;
   templateDetail?: ConfigTemplateDetail;
@@ -120,6 +122,10 @@ class CreateConfigDialog extends React.Component<Props, State> {
   };
 
   onCreate = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onCreate);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -183,6 +189,10 @@ class CreateConfigDialog extends React.Component<Props, State> {
   };
 
   onUpdate = () => {
+    if (!this.state.submitted) {
+      this.setState({ submitted: true }, this.onUpdate);
+      return;
+    }
     this.field.validate((error: any, values: any) => {
       if (error) {
         return;
@@ -418,6 +428,7 @@ class CreateConfigDialog extends React.Component<Props, State> {
                       <FormItem required={true}>
                         <If condition={templateDetail && templateDetail.uiSchema}>
                           <UISchema
+                            submitted={this.state.submitted}
                             {...init(`properties`, {
                               rules: [
                                 {

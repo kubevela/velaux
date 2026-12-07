@@ -12,6 +12,7 @@ import { chosenOption, optionParams, splitOptions } from '../../utils/oneOf';
 import './index.less';
 import { If } from '../../components/If';
 import { AiOutlineDelete } from 'react-icons/ai';
+import { rowTitle } from '../../utils/rowTitle';
 
 type Props = {
   _key?: string;
@@ -56,13 +57,16 @@ type StructItemProps = {
   duplicate?: () => string | undefined;
 };
 
-class StructItem extends React.Component<StructItemProps> {
+type StructItemState = {
+  // failures counts the checks that found an error in the item.
+  failures: number;
+};
+
+class StructItem extends React.Component<StructItemProps, StructItemState> {
   uiRef: React.RefObject<UISchema>;
   constructor(props: StructItemProps) {
     super(props);
-    this.state = {
-      structList: [],
-    };
+    this.state = { failures: 0 };
     this.uiRef = React.createRef();
   }
   validator = (rule: Rule, value: any, callback: (error?: string) => void) => {
@@ -71,7 +75,12 @@ class StructItem extends React.Component<StructItemProps> {
       callback(`${dup} is used by another item`);
       return;
     }
-    this.uiRef.current?.validate(callback);
+    this.uiRef.current?.validate((error?: string) => {
+      if (error) {
+        this.setState({ failures: this.state.failures + 1 });
+      }
+      callback(error);
+    });
   };
   getParamCount = (params: UIParam[] | undefined) => {
     let count = 0;
@@ -112,13 +121,13 @@ class StructItem extends React.Component<StructItemProps> {
       uiSchemas = option.map((key: string) => paramMap[key]);
     }
     const paramCount = this.props.table ? 0 : this.getParamCount(uiSchemas);
-    const itemCount = uiSchemas?.filter((p) => !p.disable).length || 1;
     return (
       <div className="struct-item-container">
         <If condition={paramCount > 3}>
           <div className="struct-item-content">
             <ArrayItemGroup
               id={id}
+              failures={this.state.failures}
               labelTitle={labelTitle}
               delete={(structId: string) => {
                 this.props.delete(structId);
@@ -155,7 +164,6 @@ class StructItem extends React.Component<StructItemProps> {
                 ],
               })}
               uiSchema={uiSchemas}
-              maxColSpan={24 / itemCount}
               inline
               ref={this.uiRef}
               parentScope={this.props.parentScope}
@@ -226,21 +234,18 @@ class Structs extends React.Component<Props, State> {
     }
   };
 
+  // addStructPlanItem adds an item, checking none: its fields show their
+  // errors once changed or saved.
   addStructPlanItem = (option?: GroupOption, value?: any) => {
-    this.field.validate((error: any) => {
-      if (error) {
-        return;
-      }
-      const { structList } = this.state;
-      const key = Date.now().toString();
-      structList.push({
-        key,
-        option: option?.keys,
-        value: value,
-      });
-      this.setState({
-        structList,
-      });
+    const { structList } = this.state;
+    const key = Date.now().toString();
+    structList.push({
+      key,
+      option: option?.keys,
+      value: value,
+    });
+    this.setState({
+      structList,
     });
   };
 
@@ -305,18 +310,15 @@ class Structs extends React.Component<Props, State> {
       <div className="struct-plan-container">
         <div className="struct-plan-group">
           <Form field={this.field}>
-            {structList.map((struct: any) => {
+            {structList.map((struct: any, index: number) => {
               const fieldObj: any = this.field.getValues();
               const titleKey = this.props.itemLabel || this.props.rowKey || 'name';
-              const name = fieldObj[`struct${struct.key}`]?.[titleKey] || '';
-              let labelTitle: string | React.ReactElement = label;
-              if (name) {
-                labelTitle = (
-                  <span>
-                    {label}: <span style={{ marginLeft: '8px' }}>{name}</span>
-                  </span>
-                );
-              }
+              const labelTitle = (
+                <span>
+                  {label}:{' '}
+                  <span style={{ marginLeft: '8px' }}>{rowTitle(index, fieldObj[`struct${struct.key}`]?.[titleKey])}</span>
+                </span>
+              );
               return (
                 <StructItem
                   delete={this.removeStructPlanItem}
@@ -343,10 +345,10 @@ class Structs extends React.Component<Props, State> {
         <div className="struct-plan-option">
           <If condition={parameterGroupOption.length === 0}>
             <Button
+              className="ui-schema-add"
               onClick={() => {
                 this.addStructPlanItem();
               }}
-              type="secondary"
             >
               Add
             </Button>
@@ -355,7 +357,11 @@ class Structs extends React.Component<Props, State> {
           <If condition={parameterGroupOption.length !== 0}>
             <Button.Group>
               {splitOptions(parameterGroupOption).common.map((item) => (
-                <Button type="secondary" key={item.keys.join(',')} onClick={() => this.addStructPlanItem(item)}>
+                <Button
+                  className="ui-schema-add"
+                  key={item.keys.join(',')}
+                  onClick={() => this.addStructPlanItem(item)}
+                >
                   {item.label || item.keys.join(':')}
                 </Button>
               ))}
