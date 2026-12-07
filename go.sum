@@ -138,8 +138,6 @@ github.com/blang/semver/v4 v4.0.0 h1:1PFHFE6yCCTv8C1TeyNNarDzntLi7wMI5i/pzqYIsAM
 github.com/blang/semver/v4 v4.0.0/go.mod h1:IbckMUScFkM3pff0VJDNKRiT6TG/YpiHIM2yvyW5YoQ=
 github.com/briandowns/spinner v1.23.0 h1:alDF2guRWqa/FOZZYWjlMIx2L6H0wyewPxo/CH4Pt2A=
 github.com/briandowns/spinner v1.23.0/go.mod h1:rPG4gmXeN3wQV/TsAY4w8lPdIM6RX3yqeBQJSrbXjuE=
-github.com/briankane/kubevela v0.0.0-20261205101127-a94a93e67a51 h1:nQVOHzCaV1uX4VTqLqdPia1+4nazaKONJ2LFQgSOQuY=
-github.com/briankane/kubevela v0.0.0-20261205101127-a94a93e67a51/go.mod h1:YPxDIU1g7bBqXYf49MPvMl8/ZZtVEkCA3pDl6D5cGVE=
 github.com/buger/jsonparser v1.1.1/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
 github.com/buger/jsonparser v1.1.2 h1:frqHqw7otoVbk5M8LlE/L7HTnIq2v9RX6EJ48i9AxJk=
 github.com/buger/jsonparser v1.1.2/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
@@ -750,6 +748,8 @@ github.com/oam-dev/cluster-gateway v1.10.0-alpha.1 h1:j1+Bokuyb14ZiA52baqapjLKwf
 github.com/oam-dev/cluster-gateway v1.10.0-alpha.1/go.mod h1:do/iYYGPV1eBqIensOCBBAhcCM7A7T5JnN/I2N7G8CM=
 github.com/oam-dev/cluster-register v1.1.0-alpha.1 h1:IlZsnrR55NwQKY/Hc76B9EGmfPutnrjOMXyAINSZDL0=
 github.com/oam-dev/cluster-register v1.1.0-alpha.1/go.mod h1:RzV5QSlVG72q/hpyCfH6jnZb/I3LaQtmtKApwFex1kY=
+github.com/oam-dev/kubevela v1.12.0-alpha.4.0.20261207125914-c41186d8b893 h1:hJ0hu8Tj9Ds/VfMQX2u28pWZz2TJRQpuIo0hj7PItwA=
+github.com/oam-dev/kubevela v1.12.0-alpha.4.0.20261207125914-c41186d8b893/go.mod h1:YPxDIU1g7bBqXYf49MPvMl8/ZZtVEkCA3pDl6D5cGVE=
 github.com/oam-dev/stern v1.13.3-0.20261007155744-2c166cd8b945 h1:SbfBaVxZpqhp0zndqGWd1ZIKR0pomjnFncng8CUWs0M=
 github.com/oam-dev/stern v1.13.3-0.20261007155744-2c166cd8b945/go.mod h1:HuvBLJ3PSXwUN84pvqJHlv/AGud85oXRGWidds4quUY=
 github.com/oam-dev/terraform-config-inspect v0.0.0-20261007155724-d8a4743f5ad5 h1:HpCetA2QQU4bM51qTexbs+QiyZFooa8Z3WZHL+BSzd8=

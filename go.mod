@@ -34,7 +34,7 @@ require (
 	github.com/kubevela/workflow v0.8.0-alpha.3
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd
 	github.com/oam-dev/cluster-gateway v1.10.0-alpha.1
-	github.com/oam-dev/kubevela v1.12.0-alpha.1.0.20261203154644-266fe382f5a8
+	github.com/oam-dev/kubevela v1.12.0-alpha.4.0.20261207125914-c41186d8b893
 	github.com/oam-dev/terraform-controller v0.9.1
 	github.com/onsi/ginkgo/v2 v2.32.1
 	github.com/onsi/gomega v1.43.0
@@ -358,5 +358,3 @@ replace (
 )
 
 replace github.com/kubevela/workflow => github.com/kubevela/workflow v0.8.0-alpha.1.0.20261201111329-0800eb52324f
-
-replace github.com/oam-dev/kubevela => github.com/briankane/kubevela v0.0.0-20261205101127-a94a93e67a51

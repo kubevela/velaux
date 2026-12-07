@@ -219,3 +219,57 @@ status: applied`
 		assert.ErrorIs(t, err, ErrImport)
 	})
 }
+
+func TestRunHidesSecretValues(t *testing.T) {
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "db-conn", Namespace: "shop",
+			Labels: map[string]string{"app.oam.dev/sync-alias": "db"},
+			Annotations: map[string]string{
+				oam.AnnotationLastAppliedConfig:    `{"data":{"password":"aHVudGVyMg=="}}`,
+				corev1.LastAppliedConfigAnnotation: `{"data":{"password":"aHVudGVyMg=="}}`,
+				"note":                             "kept",
+			}},
+		Data: map[string][]byte{"password": []byte("hunter2"), "host": []byte("db.shop")},
+	}
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(secret).Build()
+	ctx := context.Background()
+	run := func(t *testing.T, view, export string) map[string]interface{} {
+		t.Helper()
+		v, err := Run(ctx, view, Query{Export: export}, cli, nil)
+		require.NoError(t, err)
+		out := map[string]interface{}{}
+		require.NoError(t, v.Decode(&out))
+		return out
+	}
+	hidden := func(t *testing.T, s map[string]interface{}) {
+		t.Helper()
+		assert.Equal(t, map[string]interface{}{"password": "", "host": ""}, s["data"], "keys kept, values hidden")
+		meta := s["metadata"].(map[string]interface{})
+		assert.Equal(t, map[string]interface{}{"note": "kept"}, meta["annotations"], "no last-applied copy of the data")
+		assert.Equal(t, map[string]interface{}{"app.oam.dev/sync-alias": "db"}, meta["labels"])
+	}
+
+	t.Run("a listed Secret carries its keys, not their values", func(t *testing.T) {
+		out := run(t, `import "vela/ql"
+l: ql.#List & {resource: {apiVersion: "v1", kind: "Secret"}, filter: {namespace: "shop"}}
+status: {secrets: l.list.items}`, "status")
+		secrets := out["secrets"].([]interface{})
+		require.Len(t, secrets, 1)
+		hidden(t, secrets[0].(map[string]interface{}))
+	})
+
+	t.Run("a read Secret carries its keys, not their values", func(t *testing.T) {
+		out := run(t, `import "vela/op"
+s: op.#Read & {value: {apiVersion: "v1", kind: "Secret", metadata: {name: "db-conn", namespace: "shop"}}}
+status: {secret: s.value}`, "status")
+		hidden(t, out["secret"].(map[string]interface{}))
+	})
+
+	t.Run("exporting a Secret's data alone still hides its values", func(t *testing.T) {
+		out := run(t, `import "vela/ql"
+l: ql.#List & {resource: {apiVersion: "v1", kind: "Secret"}, filter: {namespace: "shop"}}`, "l.list.items[0].data")
+		assert.Equal(t, map[string]interface{}{"password": "", "host": ""}, out)
+	})
+
+	assert.Equal(t, []byte("hunter2"), secret.Data["password"], "the caller's object is untouched")
+}

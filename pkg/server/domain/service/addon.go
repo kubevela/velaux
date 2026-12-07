@@ -522,6 +522,9 @@ func (u *addonServiceImpl) DisableAddon(ctx context.Context, name string, force 
 	return nil
 }
 
+// ListEnabledAddon lists the addons whose Application is running. Other
+// Applications an addon installs, such as its crates', carry its name too, so
+// only the one named for the addon counts.
 func (u *addonServiceImpl) ListEnabledAddon(ctx context.Context) ([]*apis.AddonBaseStatus, error) {
 	apps := &v1beta1.ApplicationList{}
 	if err := u.KubeClient.List(ctx, apps, client.InNamespace(types.DefaultKubeVelaNS), client.HasLabels{oam.LabelAddonName}); err != nil {
@@ -529,7 +532,7 @@ func (u *addonServiceImpl) ListEnabledAddon(ctx context.Context) ([]*apis.AddonB
 	}
 	var response []*apis.AddonBaseStatus
 	for _, application := range apps.Items {
-		if addonName := application.Labels[oam.LabelAddonName]; addonName != "" {
+		if addonName := application.Labels[oam.LabelAddonName]; addonName != "" && application.Name == addonutil.Addon2AppName(addonName) {
 			if application.Status.Phase != common2.ApplicationRunning {
 				continue
 			}

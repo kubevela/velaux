@@ -46,3 +46,29 @@ func TestEnabledAddonsCarryTheirVersion(t *testing.T) {
 	assert.Equal(t, "fluxcd", enabled[0].Name)
 	assert.Equal(t, "v2.3.0", enabled[0].Version, "the version installed, from the addon application's label")
 }
+
+func TestEnabledAddonsAreTheAddonApplicationsOnly(t *testing.T) {
+	running := func(name string, labels map[string]string) *v1beta1.Application {
+		return &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: types.DefaultKubeVelaNS, Labels: labels},
+			Status:     common.AppStatus{Phase: common.ApplicationRunning},
+		}
+	}
+	addon := running("addon-kargo", map[string]string{"addons.oam.dev/name": "kargo", "addons.oam.dev/version": "1.0.0"})
+	// A crate the addon installs carries the addon's name, and the addon's
+	// Application as its own app.oam.dev/name.
+	crate := running("crate-kargo", map[string]string{
+		"addons.oam.dev/name": "kargo", "addons.oam.dev/version": "1.0.0",
+		"app.oam.dev/name": "addon-kargo", "app.oam.dev/namespace": types.DefaultKubeVelaNS,
+	})
+	c := fake.NewClientBuilder().WithScheme(velacommon.Scheme).WithObjects(addon, crate).WithStatusSubresource(addon, crate).Build()
+	for _, a := range []*v1beta1.Application{addon, crate} {
+		require.NoError(t, c.Status().Update(context.Background(), a))
+	}
+
+	enabled, err := (&addonServiceImpl{KubeClient: c}).ListEnabledAddon(context.Background())
+	require.NoError(t, err)
+	require.Len(t, enabled, 1, "a crate's Application is not the addon again")
+	assert.Equal(t, "kargo", enabled[0].Name)
+	assert.Nil(t, enabled[0].ManagedBy, "the addon's own Application does not manage it")
+}
