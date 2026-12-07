@@ -360,7 +360,7 @@ const TokenIntegrations = () => {
             </span>
             {current.installed ? (
               <span className="ti-muted">
-                <Translation>Set by the install: change it in the install's tokenIntegrations.</Translation>
+                <Translation>{"Set by the install: change it in the install's tokenIntegrations."}</Translation>
               </span>
             ) : (
               <Permission request={{ resource: `tokenIntegration:${current.name}`, action: 'update' }} project={''}>

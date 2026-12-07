@@ -82,8 +82,9 @@ export const PersonalDetails = () => {
       </h4>
       <p className="scim-note">
         <Translation>
-          VelaUX always keeps a provisioned user's display name, email and groups. Anything more the identity provider
-          sends is kept only where you switch it on here; the rest is dropped as it arrives.
+          {
+            "VelaUX always keeps a provisioned user's display name, email and groups. Anything more the identity provider sends is kept only where you switch it on here; the rest is dropped as it arrives."
+          }
         </Translation>
       </p>
       <div className="scim-details-row">

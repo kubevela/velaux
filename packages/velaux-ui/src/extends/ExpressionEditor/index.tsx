@@ -8,8 +8,7 @@ import type { ExpressionStep } from '@velaux/data';
 
 import { checkDraftExpression, checkExpression } from '../../api/application';
 import type { ExpressionEnv, ExpressionFix } from './completion';
-import { blockingIssue } from './completion';
-import { expressionSpans, fixesFor, hoverAt, suggest } from './completion';
+import { blockingIssue, expressionSpans, fixesFor, hoverAt, suggest } from './completion';
 import './index.less';
 
 export type { ExpressionEnv, ExpressionVariable } from './completion';

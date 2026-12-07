@@ -31,6 +31,7 @@ import type {
   ApplicationComponent,
   ApplicationComponentConfig,
   ApplicationComponentBase,
+  ComponentDependency,
 } from '@velaux/data';
 import { checkName } from '../../../../utils/common';
 import { locale } from '../../../../utils/locale';
@@ -39,7 +40,6 @@ import { transComponentDefinitions } from '../../../../utils/utils';
 import './index.less';
 import '../ComponentList/index.less';
 import { AiOutlineLink } from 'react-icons/ai';
-import type { ComponentDependency } from '@velaux/data';
 import type { DependencyItem } from '../../../../utils/dependencies';
 
 import { dependsOnOptions } from '../ComponentList/model';
