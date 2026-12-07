@@ -36,7 +36,7 @@ jobs:
         driver-opts: image=moby/buildkit:master
     - name: Build docker image
       id: acr_build
-      uses: docker/build-push-action@v6.3.0
+      uses: docker/build-push-action@v7.4.0
       with:
         context: ./
         file: ./Dockerfile
