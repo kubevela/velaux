@@ -202,6 +202,12 @@ func (s *serviceKeyServiceImpl) checkHolder(ctx context.Context, key *model.Serv
 // checkAccount is nil if a service key names a service account made here
 // and any other key names none.
 func (s *serviceKeyServiceImpl) checkAccount(ctx context.Context, req apisv1.CreateServiceKeyRequest) error {
+	return s.checkAccountFor(ctx, req, false)
+}
+
+// checkAccountFor is checkAccount for an installed integration's rule when
+// installed, the only one that may act as an installed account.
+func (s *serviceKeyServiceImpl) checkAccountFor(ctx context.Context, req apisv1.CreateServiceKeyRequest, installed bool) error {
 	if req.Scope != model.ServiceKeyScopeService {
 		if req.Account != "" {
 			return bcode.ErrServiceKeyAccount
@@ -220,6 +226,9 @@ func (s *serviceKeyServiceImpl) checkAccount(ctx context.Context, req apisv1.Cre
 	}
 	if !account.Service || account.FromPortal {
 		return bcode.ErrServiceKeyAccount
+	}
+	if account.Installed && !installed {
+		return bcode.ErrTokenAccountInstalled
 	}
 	return nil
 }

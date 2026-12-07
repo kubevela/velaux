@@ -119,6 +119,9 @@ type TokenIntegrationService interface {
 	SignIn(ctx context.Context, token string) (*TokenSignIn, error)
 	// TestToken is what a token would sign in as, or why not, signing nothing in.
 	TestToken(ctx context.Context, token string) (*apisv1.TokenTestResult, error)
+	// ApplyInstalled makes the integrations the install declares, their
+	// service accounts and those accounts' grants, as they are in ins.
+	ApplyInstalled(ctx context.Context, ins []apisv1.TokenIntegration) error
 }
 
 // TokenSignIn is a token signed in through an integration's rule.
@@ -246,6 +249,9 @@ func (s *tokenIntegrationServiceImpl) CreateTokenIntegration(ctx context.Context
 		return nil, err
 	}
 	if err := s.Store.Add(ctx, in); err != nil {
+		if errors.Is(err, datastore.ErrRecordExist) {
+			return nil, bcode.ErrTokenIntegrationExists
+		}
 		return nil, err
 	}
 	klog.Infof("token integration %s created for issuer %s", in.Name, in.Issuer)
@@ -256,6 +262,9 @@ func (s *tokenIntegrationServiceImpl) UpdateTokenIntegration(ctx context.Context
 	in, err := s.get(ctx, name)
 	if err != nil {
 		return nil, err
+	}
+	if in.Installed {
+		return nil, bcode.ErrTokenIntegrationInstalled
 	}
 	if err := s.fill(ctx, in, req); err != nil {
 		return nil, err
@@ -269,8 +278,12 @@ func (s *tokenIntegrationServiceImpl) UpdateTokenIntegration(ctx context.Context
 }
 
 func (s *tokenIntegrationServiceImpl) DeleteTokenIntegration(ctx context.Context, name string) error {
-	if _, err := s.get(ctx, name); err != nil {
+	in, err := s.get(ctx, name)
+	if err != nil {
 		return err
+	}
+	if in.Installed {
+		return bcode.ErrTokenIntegrationInstalled
 	}
 	if err := s.Store.Delete(ctx, &model.TokenIntegration{Name: name}); err != nil {
 		return err
@@ -292,6 +305,17 @@ func (s *tokenIntegrationServiceImpl) fill(ctx context.Context, in *model.TokenI
 	if req.CABundle != "" && !x509.NewCertPool().AppendCertsFromPEM([]byte(req.CABundle)) {
 		return bcode.ErrTokenIntegrationInvalid
 	}
+	// A token is matched to the first integration trusting its issuer and
+	// audience, so a second would never see a token.
+	all, err := s.list(ctx)
+	if err != nil {
+		return err
+	}
+	for _, other := range all {
+		if other.Name != in.Name && other.Issuer == strings.TrimSpace(req.Issuer) && other.Audience == strings.TrimSpace(req.Audience) {
+			return bcode.ErrTokenIntegrationSameIssuer
+		}
+	}
 	access, err := machineAccess(ctx, s.Store)
 	if err != nil {
 		return err
@@ -303,7 +327,7 @@ func (s *tokenIntegrationServiceImpl) fill(ctx context.Context, in *model.TokenI
 	now := time.Now()
 	rules := make([]model.TokenRule, 0, len(req.Rules))
 	for _, r := range req.Rules {
-		rule, err := s.rule(ctx, r, access.Globs)
+		rule, err := s.rule(ctx, r, access.Globs, in.Installed)
 		if err != nil {
 			return err
 		}
@@ -329,7 +353,7 @@ func (s *tokenIntegrationServiceImpl) fill(ctx context.Context, in *model.TokenI
 
 // rule is r checked: claims it can match, a service account made here, and
 // what it may do as a service access key may.
-func (s *tokenIntegrationServiceImpl) rule(ctx context.Context, r apisv1.TokenRule, globs bool) (model.TokenRule, error) {
+func (s *tokenIntegrationServiceImpl) rule(ctx context.Context, r apisv1.TokenRule, globs, installed bool) (model.TokenRule, error) {
 	if len(r.Claims) == 0 {
 		return model.TokenRule{}, bcode.ErrTokenRuleClaims
 	}
@@ -355,7 +379,10 @@ func (s *tokenIntegrationServiceImpl) rule(ctx context.Context, r apisv1.TokenRu
 		return model.TokenRule{}, err
 	}
 	keys := &serviceKeyServiceImpl{Store: s.Store}
-	if err := keys.checkAccount(ctx, apisv1.CreateServiceKeyRequest{Scope: model.ServiceKeyScopeService, Account: r.Account}); err != nil {
+	if err := keys.checkAccountFor(ctx, apisv1.CreateServiceKeyRequest{Scope: model.ServiceKeyScopeService, Account: r.Account}, installed); err != nil {
+		if errors.Is(err, bcode.ErrServiceKeyAccount) {
+			return model.TokenRule{}, bcode.ErrTokenRuleAccount
+		}
 		return model.TokenRule{}, err
 	}
 	return model.TokenRule{Claims: claims, Account: r.Account, Permissions: held.Sets, Rules: held.Rules, HubLabels: held.HubLabels}, nil
@@ -365,7 +392,7 @@ func (s *tokenIntegrationServiceImpl) rule(ctx context.Context, r apisv1.TokenRu
 func tokenIntegrationDTO(in *model.TokenIntegration, use model.LastUse) *apisv1.TokenIntegration {
 	out := &apisv1.TokenIntegration{
 		Name: in.Name, Alias: in.Alias, Type: in.Type, Issuer: in.Issuer, Audience: in.Audience,
-		JWKSURL: in.JWKSURL, CABundle: in.CABundle, Disabled: in.Disabled, Rules: []apisv1.TokenRule{},
+		JWKSURL: in.JWKSURL, CABundle: in.CABundle, Disabled: in.Disabled, Installed: in.Installed, Rules: []apisv1.TokenRule{},
 		CreateTime: in.CreateTime, LastUsedAt: use.At, LastUsedBy: use.By,
 	}
 	for _, r := range in.Rules {

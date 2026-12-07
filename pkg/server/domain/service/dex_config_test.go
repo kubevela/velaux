@@ -19,14 +19,18 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	velatypes "github.com/oam-dev/kubevela/apis/types"
@@ -58,7 +62,7 @@ func TestTheDexConfigCarriesNoClientSecret(t *testing.T) {
 func dexClientSecret(t *testing.T, cli client.Client) string {
 	t.Helper()
 	secret := &corev1.Secret{}
-	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: dexConfigName, Namespace: velatypes.DefaultKubeVelaNS}, secret))
+	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: DexConfigSecret, Namespace: velatypes.DefaultKubeVelaNS}, secret))
 	stored := &model.DexConfig{}
 	require.NoError(t, yaml.Unmarshal(secret.Data[secretDexConfigKey], stored))
 	return stored.StaticClients[0].Secret
@@ -107,7 +111,7 @@ func TestStartupReplacesTheSharedDexClientSecret(t *testing.T) {
 func setDexClientSecret(t *testing.T, cli client.Client, value string) {
 	t.Helper()
 	secret := &corev1.Secret{}
-	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: dexConfigName, Namespace: velatypes.DefaultKubeVelaNS}, secret))
+	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: DexConfigSecret, Namespace: velatypes.DefaultKubeVelaNS}, secret))
 	stored := &model.DexConfig{}
 	require.NoError(t, yaml.Unmarshal(secret.Data[secretDexConfigKey], stored))
 	stored.StaticClients[0].Secret = value
@@ -115,4 +119,37 @@ func setDexClientSecret(t *testing.T, cli client.Client, value string) {
 	require.NoError(t, err)
 	secret.Data[secretDexConfigKey] = data
 	require.NoError(t, cli.Update(context.Background(), secret))
+}
+
+func TestTheDexConfigIsKeptInTheSecretNamed(t *testing.T) {
+	defer func(old string) { DexConfigSecret = old }(DexConfigSecret)
+	DexConfigSecret = "sso-dex"
+	cli := dexClient(t)
+	_, err := initDexConfig(context.Background(), cli, "http://velaux.example.com")
+	require.NoError(t, err)
+	require.NoError(t, cli.Get(context.Background(), types.NamespacedName{Name: "sso-dex", Namespace: velatypes.DefaultKubeVelaNS}, &corev1.Secret{}),
+		"a Dex installed under another release reads its config from the Secret it was given")
+	_, err = getDexConfig(context.Background(), cli)
+	require.NoError(t, err)
+}
+
+func TestAnEmptyDexConfigTheInstallMadeIsFilledIn(t *testing.T) {
+	ctx := context.Background()
+	made := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: DexConfigSecret}, Type: corev1.SecretTypeOpaque}
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
+	cli := fake.NewClientBuilder().WithScheme(scheme).WithObjects(made).WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
+			return errors.New("the portal may not create Secrets in vela-system")
+		},
+	}).Build()
+
+	secret, err := initDexConfig(ctx, cli, "http://velaux.example.com")
+
+	require.NoError(t, err)
+	require.NotNil(t, secret)
+	assert.NotEmpty(t, secret.Data[secretDexConfigKey])
+	got := &corev1.Secret{}
+	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: DexConfigSecret}, got))
+	assert.NotEmpty(t, got.Data[secretDexConfigKey])
 }

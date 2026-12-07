@@ -71,6 +71,15 @@ type User struct {
 	// FromPortal marks a service account this hub made for its Global Portal's
 	// account of the same name.
 	FromPortal bool `json:"fromPortal,omitempty"`
+	// ViaPortal marks a person this hub made, with no roles, when they first
+	// came through its Global Portal.
+	ViaPortal bool `json:"viaPortal,omitempty"`
+	// Installed marks a service account the install declares, for its token
+	// integrations' rules to act as.
+	Installed bool `json:"installed,omitempty"`
+	// RetiredByInstall marks an installed account disabled because the install
+	// stopped naming it, the only disable the install undoes.
+	RetiredByInstall bool `json:"retiredByInstall,omitempty"`
 	// CallLimit is this user's own limit on calls, in place of the server's; nil is the server's.
 	CallLimit *CallLimit `json:"callLimit,omitempty" gorm:"serializer:json"`
 	// TokenGeneration is the generation of the user's tokens: only tokens issued at the

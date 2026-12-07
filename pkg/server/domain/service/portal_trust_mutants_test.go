@@ -309,3 +309,30 @@ func TestANewcomerMadeByAnotherCallIsFoundAndNoOneElse(t *testing.T) {
 	assert.ErrorIs(t, err, datastore.ErrRecordExist, "the name went to someone else meanwhile")
 	assert.Nil(t, user)
 }
+
+func TestAPortalVisitorLeavesTheHubsAdminSetupOpen(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _ := mutPortal(t)
+	_, err := svc.userByEmail(ctx, "aoife@example.com")
+	require.NoError(t, err)
+
+	users := &userServiceImpl{Store: svc.Store}
+	configured, err := users.AdminConfigured(ctx)
+
+	require.NoError(t, err)
+	assert.False(t, configured.Configured, "someone signed in through the portal with no roles is no admin, and the hub still needs one")
+}
+
+func TestAPortalVisitorMadeAdminClosesTheSetup(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _ := mutPortal(t)
+	visitor, err := svc.userByEmail(ctx, "aoife@example.com")
+	require.NoError(t, err)
+	visitor.UserRoles = []string{AdminRole}
+	require.NoError(t, svc.Store.Put(ctx, visitor))
+
+	configured, err := (&userServiceImpl{Store: svc.Store}).AdminConfigured(ctx)
+
+	require.NoError(t, err)
+	assert.True(t, configured.Configured, "the setup page would otherwise let anyone make themselves admin")
+}

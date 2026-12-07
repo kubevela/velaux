@@ -211,7 +211,7 @@ func TestARuleOnlyEverActsAsAServiceAccountMadeHere(t *testing.T) {
 	for _, account := range []string{"fionnuala", "eu-copy", "nobody", ""} {
 		_, err := svc.CreateTokenIntegration(ctx, apisv1.TokenIntegration{Name: "x-" + account + "x", Type: model.TokenIntegrationOIDC, Issuer: idp.URL, Audience: "a",
 			Rules: []apisv1.TokenRule{{Claims: []apisv1.ClaimMatch{{Claim: "sub", Op: model.ClaimEquals, Value: "s"}}, Account: account, Permissions: []string{model.KeyReadApplications}}}})
-		assert.Equal(t, bcode.ErrServiceKeyAccount, err, account)
+		assert.Equal(t, bcode.ErrTokenRuleAccount, err, account)
 	}
 	_, err := svc.CreateTokenIntegration(ctx, apisv1.TokenIntegration{Name: "no-claims", Type: model.TokenIntegrationOIDC, Issuer: idp.URL, Audience: "a",
 		Rules: []apisv1.TokenRule{{Account: "ci-bot", Permissions: []string{model.KeyReadApplications}}}})

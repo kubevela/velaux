@@ -129,7 +129,7 @@ func gapDexSignIns(t *testing.T, idp *gapDexIdP) *signIns {
 	cfg, err := yaml.Marshal(model.DexConfig{Issuer: idp.URL, StaticClients: []model.DexStaticClient{{ID: "velaux", Secret: "s", RedirectURIs: []string{"http://velaux/callback"}}}})
 	require.NoError(t, err)
 	require.NoError(t, s.cli.Create(context.Background(), &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: dexConfigName},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: DexConfigSecret},
 		Data:       map[string][]byte{secretDexConfigKey: cfg},
 	}))
 	s.auth.GroupMappingService = &groupMappingServiceImpl{Store: s.store, KubeClient: s.cli}
@@ -368,7 +368,7 @@ func TestAMalformedDexConfigIsRefused(t *testing.T) {
 	} {
 		t.Run(why, func(t *testing.T) {
 			s := newSignIns(t)
-			require.NoError(t, s.cli.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: dexConfigName}, Data: data}))
+			require.NoError(t, s.cli.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: DexConfigSecret}, Data: data}))
 			_, err := s.auth.GetDexConfig(ctx)
 			assert.Equal(t, bcode.ErrInvalidDexConfig, err)
 			s.inDexMode(t)

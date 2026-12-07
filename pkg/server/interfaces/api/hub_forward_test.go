@@ -148,6 +148,16 @@ func TestHubForwarder(t *testing.T) {
 		assert.Equal(t, "limit:applications-read+1 rules:0123456789abcdef", (*euSeen)[len(*euSeen)-1].limit, "with its own rules")
 	})
 
+	t.Run("a key held to the portal's own sets never reaches a hub", func(t *testing.T) {
+		UseServiceKeys(keys{}, &users{}, trust{})
+		defer UseServiceKeys(nil, nil, nil)
+		before := len(*euSeen)
+		rec := forward(f, http.MethodGet, "/hubs/eu/api/v1/applications", hubsKey, nil)
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Equal(t, bcode.ErrServiceKeyAction.BusinessCode, businessCode(t, rec))
+		assert.Equal(t, before, len(*euSeen), "refused here, so no hub makes an account for it")
+	})
+
 	t.Run("a signed-in user's call goes to the hub as them, with the hub's key", func(t *testing.T) {
 		rec := forward(f, http.MethodGet, "/hubs/eu/api/v1/applications?project=shop", fionnuala, map[string]string{
 			ActAsHeader:    "admin",

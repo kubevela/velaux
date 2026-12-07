@@ -918,7 +918,7 @@ func (p *portalTrustServiceImpl) userByEmail(ctx context.Context, email string) 
 			return nil, err
 		}
 	}
-	user := &model.User{Name: name, Email: email, UserRoles: []string{}}
+	user := &model.User{Name: name, Email: email, UserRoles: []string{}, ViaPortal: true}
 	if err := p.Store.Add(ctx, user); err != nil {
 		// Calls for one newcomer arrive together; one makes them, the rest
 		// find them.

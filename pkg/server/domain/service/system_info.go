@@ -79,11 +79,14 @@ type systemInfoServiceImpl struct {
 	login string
 	// publicURL is the address users reach VelaUX at.
 	publicURL string
+	// secretNamespace is where the session signing key and Dex connectors
+	// are; empty is vela-system.
+	secretNamespace string
 }
 
 // NewSystemInfoService return a systemInfoCollectionService
-func NewSystemInfoService(login, publicURL string) SystemInfoService {
-	return &systemInfoServiceImpl{login: login, publicURL: publicURL}
+func NewSystemInfoService(login, publicURL, secretNamespace string) SystemInfoService {
+	return &systemInfoServiceImpl{login: login, publicURL: publicURL, secretNamespace: secretNamespace}
 }
 
 func (u systemInfoServiceImpl) Get(ctx context.Context) (*model.SystemInfo, error) {
@@ -210,7 +213,7 @@ func (u systemInfoServiceImpl) UpdateSystemInfo(ctx context.Context, sysInfo v1.
 	}
 
 	if sysInfo.LoginType == model.LoginTypeDex {
-		connectors, err := utils.GetDexConnectors(ctx, u.KubeClient)
+		connectors, err := u.dexConnectors(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -334,7 +337,7 @@ func (u systemInfoServiceImpl) Init(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	key, err := loadTokenSigningKey(ctx, u.KubeClient, info.InstallID)
+	key, err := u.loadSigningKey(ctx, info.InstallID)
 	if err != nil {
 		return err
 	}
@@ -365,12 +368,12 @@ func (u systemInfoServiceImpl) applyInstallLogin(ctx context.Context, info *mode
 	info.LoginType, info.SSOOnly = model.LoginTypeLocal, ssoOnly
 	if u.login != LoginLocal {
 		info.LoginType = model.LoginTypeDex
-		connectors, err := utils.GetDexConnectors(ctx, u.KubeClient)
+		connectors, err := u.dexConnectors(ctx)
 		if err != nil {
 			return err
 		}
 		if len(connectors) == 0 {
-			return fmt.Errorf("--sso needs a Dex connector, and there is none in %s", velatypes.DefaultKubeVelaNS)
+			return fmt.Errorf("--sso needs a Dex connector, and there is none in %s", u.connectorNamespace())
 		}
 		allowed := !ssoOnly
 		passwords, err := u.adminPasswords(ctx, allowed)
@@ -400,18 +403,37 @@ const (
 	installAnnotation     = "velaux.oam.dev/install"
 )
 
-// tokenSigningKeyName is the Secret holding install's token signing key.
-func tokenSigningKeyName(install string) types.NamespacedName {
+// tokenSigningKeyName is the Secret in ns, or vela-system when empty, holding
+// install's token signing key.
+func tokenSigningKeyName(ns, install string) types.NamespacedName {
+	if ns == "" {
+		ns = velatypes.DefaultKubeVelaNS
+	}
 	sum := sha256.Sum256([]byte(install))
-	return types.NamespacedName{Name: tokenSigningKeyPrefix + hex.EncodeToString(sum[:8]), Namespace: velatypes.DefaultKubeVelaNS}
+	return types.NamespacedName{Name: tokenSigningKeyPrefix + hex.EncodeToString(sum[:8]), Namespace: ns}
+}
+
+func (u systemInfoServiceImpl) connectorNamespace() string {
+	if u.secretNamespace == "" {
+		return velatypes.DefaultKubeVelaNS
+	}
+	return u.secretNamespace
+}
+
+func (u systemInfoServiceImpl) dexConnectors(ctx context.Context) ([]map[string]interface{}, error) {
+	return utils.GetDexConnectorsIn(ctx, u.KubeClient, u.connectorNamespace())
+}
+
+func (u systemInfoServiceImpl) loadSigningKey(ctx context.Context, install string) (string, error) {
+	return loadTokenSigningKey(ctx, u.KubeClient, u.secretNamespace, install)
 }
 
 // loadTokenSigningKey returns install's token signing key, creating its Secret
 // on first start. A key found in an older system info record is not reused,
 // since it may have been read.
-func loadTokenSigningKey(ctx context.Context, cli client.Client, install string) (string, error) {
+func loadTokenSigningKey(ctx context.Context, cli client.Client, ns, install string) (string, error) {
 	ctx = utils.AsVelaUXAdmin(ctx)
-	name := tokenSigningKeyName(install)
+	name := tokenSigningKeyName(ns, install)
 	secret := &corev1.Secret{}
 	err := cli.Get(ctx, name, secret)
 	if err == nil {
@@ -436,7 +458,7 @@ func loadTokenSigningKey(ctx context.Context, cli client.Client, install string)
 	if err := cli.Create(ctx, secret); err != nil {
 		if kerrors.IsAlreadyExists(err) {
 			// Another replica created it first; use its key.
-			return loadTokenSigningKey(ctx, cli, install)
+			return loadTokenSigningKey(ctx, cli, ns, install)
 		}
 		return "", err
 	}

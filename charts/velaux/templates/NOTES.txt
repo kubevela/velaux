@@ -1,0 +1,23 @@
+{{- if include "velaux.portal" . }}
+The VelaUX Global Portal is starting in vela-system.
+{{- else }}
+VelaUX is starting in vela-system as a hub.
+{{- end }}
+
+Reach it with:
+  kubectl -n vela-system port-forward svc/{{ include "velaux.name" . }} 8000:8000
+{{- with .Values.domain }}
+or at http{{ if $.Values.secretName }}s{{ end }}://{{ . }}
+{{- end }}
+{{- if not .Values.initAdminSecret }}
+
+The first visitor sets up the admin account.
+{{- end }}
+{{- if and (include "velaux.portal" .) (not .Values.localHub) }}
+
+Hubs join it with a join token from Manage Hubs, set as the hub release's portal values.
+{{- end }}
+{{- if and (include "velaux.portal" .) .Values.localHub }}
+
+The hub on this cluster joins as {{ .Values.localHubName }} once its release has joinLocalPortal: true.
+{{- end }}

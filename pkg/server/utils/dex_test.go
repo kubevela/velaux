@@ -104,3 +104,20 @@ func TestGetDexConnectors(t *testing.T) {
 		})
 	}
 }
+
+func TestDexConnectorsAreReadFromTheNamespaceGiven(t *testing.T) {
+	connector := func(ns string) *v1.Secret {
+		return &v1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "github-" + ns, Namespace: ns, Labels: map[string]string{
+				"config.oam.dev/type": "dex-connector", "config.oam.dev/sub-type": "github",
+			}},
+			Data: map[string][]byte{"github": []byte(`{"clientID":"id"}`)},
+		}
+	}
+	cli := fake.NewClientBuilder().WithObjects(connector("vela-system"), connector("velaux-portal")).Build()
+
+	got, err := GetDexConnectorsIn(context.Background(), cli, "velaux-portal")
+	assert.NoError(t, err)
+	assert.Len(t, got, 1)
+	assert.Equal(t, "github-velaux-portal", got[0]["id"], "a portal reads no Secret in vela-system to find its connectors")
+}

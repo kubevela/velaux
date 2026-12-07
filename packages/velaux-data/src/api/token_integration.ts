@@ -32,6 +32,8 @@ export interface TokenIntegration {
   /** PEM CA to trust when fetching keys. */
   caBundle?: string;
   disabled?: boolean;
+  /** Declared by the install, in its tokenIntegrations, and changed only there. */
+  installed?: boolean;
   /** Checked in order; the first whose claims all match wins. */
   rules?: TokenRule[];
   createTime?: string;

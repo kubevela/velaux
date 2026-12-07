@@ -63,7 +63,7 @@ var _ = Describe("Test target service functions", func() {
 		}
 		Expect(s.LoginType).Should(Equal("dex"))
 		var secret corev1.Secret
-		Expect(k8sClient.Get(context.TODO(), types.NamespacedName{Name: dexConfigName, Namespace: velatypes.DefaultKubeVelaNS}, &secret)).Should(BeNil())
+		Expect(k8sClient.Get(context.TODO(), types.NamespacedName{Name: DexConfigSecret, Namespace: velatypes.DefaultKubeVelaNS}, &secret)).Should(BeNil())
 		var dc model.DexConfig
 		Expect(yaml.Unmarshal(secret.Data[secretDexConfigKey], &dc)).Should(BeNil())
 		Expect(len(dc.StaticPasswords)).Should(Equal(1))
@@ -102,7 +102,7 @@ var _ = Describe("Token signing key", func() {
 		systemService = &systemInfoServiceImpl{Store: ds, KubeClient: k8sClient}
 		info, err := systemService.Get(context.TODO())
 		Expect(err).Should(BeNil())
-		name := tokenSigningKeyName(info.InstallID)
+		name := tokenSigningKeyName("", info.InstallID)
 		_ = k8sClient.Delete(context.TODO(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name.Name, Namespace: name.Namespace}})
 	})
 
@@ -124,7 +124,7 @@ var _ = Describe("Token signing key", func() {
 		secret := &corev1.Secret{}
 		info, err := systemService.Get(context.TODO())
 		Expect(err).Should(BeNil())
-		Expect(k8sClient.Get(context.TODO(), tokenSigningKeyName(info.InstallID), secret)).Should(Succeed())
+		Expect(k8sClient.Get(context.TODO(), tokenSigningKeyName("", info.InstallID), secret)).Should(Succeed())
 		key := string(secret.Data[tokenSigningKeyField])
 		Expect(len(key)).Should(BeNumerically(">=", 32))
 		Expect(signedKey).Should(Equal(key))

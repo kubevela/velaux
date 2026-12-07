@@ -76,12 +76,16 @@ type groupMappingServiceImpl struct {
 	// ConfigMapName is the ConfigMap in vela-system this server keeps its
 	// mappings in; empty is GroupMappingConfigMapName.
 	ConfigMapName string
+	// PlatformRolesConfigMap, when set, is the ConfigMap in vela-system the
+	// install keeps the platform roles groups grant in, under the platformRoles
+	// key; empty reads that key from ConfigMapName.
+	PlatformRolesConfigMap string
 }
 
 // NewGroupMappingService creates a GroupMappingService keeping its mappings
 // in the ConfigMap named.
-func NewGroupMappingService(configMapName string) GroupMappingService {
-	return &groupMappingServiceImpl{ConfigMapName: configMapName}
+func NewGroupMappingService(configMapName, platformRolesConfigMap string) GroupMappingService {
+	return &groupMappingServiceImpl{ConfigMapName: configMapName, PlatformRolesConfigMap: platformRolesConfigMap}
 }
 
 func (g *groupMappingServiceImpl) name() string {
@@ -295,10 +299,15 @@ func groupProjectRoles(pu *model.ProjectUser, granted []string) (roles, fromGrou
 	return roles, fromGroups
 }
 
-// readConfigMap reads and parses the group mapping ConfigMap.
+// PlatformRolesFor is the platform roles groups grant, and whether any are
+// declared at all.
 func (g *groupMappingServiceImpl) PlatformRolesFor(ctx context.Context, groups []string) ([]string, bool, error) {
+	name := g.PlatformRolesConfigMap
+	if name == "" {
+		name = g.name()
+	}
 	cm := &corev1.ConfigMap{}
-	err := g.KubeClient.Get(ctx, types.NamespacedName{Name: g.name(), Namespace: velatypes.DefaultKubeVelaNS}, cm)
+	err := g.KubeClient.Get(ctx, types.NamespacedName{Name: name, Namespace: velatypes.DefaultKubeVelaNS}, cm)
 	if kerrors.IsNotFound(err) {
 		return nil, false, nil
 	}
@@ -311,7 +320,7 @@ func (g *groupMappingServiceImpl) PlatformRolesFor(ctx context.Context, groups [
 	}
 	var mapping map[string][]string
 	if err := yaml.Unmarshal([]byte(data), &mapping); err != nil {
-		klog.Errorf("failed to parse %s in %s: %s", GroupPlatformRolesConfigMapKey, g.name(), err.Error())
+		klog.Errorf("failed to parse %s in %s: %s", GroupPlatformRolesConfigMapKey, name, err.Error())
 		return nil, false, bcode.ErrGroupMappingInvalidConfig
 	}
 	var roles []string

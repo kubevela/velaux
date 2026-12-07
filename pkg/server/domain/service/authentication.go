@@ -53,9 +53,12 @@ import (
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
+// DexConfigSecret is the Secret in vela-system VelaUX writes Dex's config
+// to, and Dex reads it from.
+var DexConfigSecret = "dex-config"
+
 const (
 	keyDex             = "dex"
-	dexConfigName      = "dex-config"
 	secretDexConfigKey = "config.yaml"
 	dexAddonName       = "addon-dex"
 	jwtIssuer          = "vela-issuer"
@@ -522,7 +525,7 @@ func (a *authenticationServiceImpl) Init(ctx context.Context) error {
 func (a *authenticationServiceImpl) replaceLegacyDexClientSecret(ctx context.Context) error {
 	ctx = apiutils.AsVelaUXAdmin(ctx)
 	secret := &corev1.Secret{}
-	if err := a.KubeClient.Get(ctx, types.NamespacedName{Name: dexConfigName, Namespace: velatypes.DefaultKubeVelaNS}, secret); err != nil {
+	if err := a.KubeClient.Get(ctx, types.NamespacedName{Name: DexConfigSecret, Namespace: velatypes.DefaultKubeVelaNS}, secret); err != nil {
 		return client.IgnoreNotFound(err)
 	}
 	dexConfig := &model.DexConfig{}
@@ -578,30 +581,36 @@ func initDexConfig(ctx context.Context, kubeClient client.Client, velaAddress st
 	}
 
 	secret := &corev1.Secret{}
-	if err := kubeClient.Get(ctx, types.NamespacedName{
-		Name:      dexConfigName,
-		Namespace: velatypes.DefaultKubeVelaNS,
-	}, secret); err != nil || secret.Data == nil {
-		if !kerrors.IsNotFound(err) {
+	err = kubeClient.Get(ctx, types.NamespacedName{Name: DexConfigSecret, Namespace: velatypes.DefaultKubeVelaNS}, secret)
+	exists := err == nil
+	switch {
+	case exists && len(secret.Data[secretDexConfigKey]) > 0:
+		return secret, nil
+	case err != nil && !kerrors.IsNotFound(err):
+		return nil, err
+	}
+	config, err := yaml.Marshal(dexConfig)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		// Made empty by the install, which a portal may fill but not create.
+		if secret.Data == nil {
+			secret.Data = map[string][]byte{}
+		}
+		secret.Data[secretDexConfigKey] = config
+		if err := kubeClient.Update(ctx, secret); err != nil {
 			return nil, err
 		}
-		config, err := yaml.Marshal(dexConfig)
-		if err != nil {
-			return nil, err
-		}
-		secret = &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      dexConfigName,
-				Namespace: velatypes.DefaultKubeVelaNS,
-			},
-			Type: corev1.SecretTypeOpaque,
-			Data: map[string][]byte{
-				secretDexConfigKey: config,
-			},
-		}
-		if err := kubeClient.Create(ctx, secret); err != nil {
-			return nil, err
-		}
+		return secret, nil
+	}
+	secret = &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: DexConfigSecret, Namespace: velatypes.DefaultKubeVelaNS},
+		Type:       corev1.SecretTypeOpaque,
+		Data:       map[string][]byte{secretDexConfigKey: config},
+	}
+	if err := kubeClient.Create(ctx, secret); err != nil {
+		return nil, err
 	}
 	return secret, nil
 }
@@ -647,7 +656,7 @@ func getDexConfig(ctx context.Context, kubeClient client.Client) (*model.DexConf
 	ctx = apiutils.AsVelaUXAdmin(ctx)
 	dexConfigSecret := &corev1.Secret{}
 	if err := kubeClient.Get(ctx, types.NamespacedName{
-		Name:      dexConfigName,
+		Name:      DexConfigSecret,
 		Namespace: velatypes.DefaultKubeVelaNS,
 	}, dexConfigSecret); err != nil {
 		if kerrors.IsNotFound(err) {

@@ -194,7 +194,7 @@ func TestPortalFlagsHubsThatDoNotTrustIt(t *testing.T) {
 	ctx := context.Background()
 	svc, cli := hubs(t)
 	require.NoError(t, cli.Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: dexConfigName, Namespace: "vela-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: DexConfigSecret, Namespace: "vela-system"},
 		Data:       map[string][]byte{secretDexConfigKey: []byte("issuer: https://portal.example.com/dex\nstaticClients:\n- id: velaux\n  secret: s\n")},
 	}))
 	const portalKey = "cG9ydGFsLWtleQ=="

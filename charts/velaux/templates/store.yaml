@@ -1,0 +1,47 @@
+{{- if eq .Values.dbType "kubeapi" }}
+{{- $ns := include "velaux.storeNamespace" . }}
+{{- $role := ternary "kubevela:ux:portal-store" "kubevela:ux:store" (eq (include "velaux.portal" .) "true") }}
+{{- if .Values.createStoreNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+  annotations:
+    # The datastore's records outlive the release.
+    helm.sh/resource-policy: keep
+---
+{{- end }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $role }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  {{- if include "velaux.portal" . }}
+  # Hub keys, the signing key, Dex connectors and users' sign-ins.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "watch", "create", "update", "delete"]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $role }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $role }}
+subjects:
+  {{- include "velaux.saSubject" . | nindent 2 }}
+{{- end }}

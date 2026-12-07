@@ -121,7 +121,7 @@ func TestVelaUXsOwnSecretsAreReadAndWrittenAsItsAdmin(t *testing.T) {
 	alice := utils.WithUserRole(utils.WithUsername(context.Background(), "alice"), []string{"project-creator"})
 	uses := map[string]func(context.Context, client.Client) error{
 		"token signing key": func(ctx context.Context, cli client.Client) error {
-			_, err := loadTokenSigningKey(ctx, cli, "install-1")
+			_, err := loadTokenSigningKey(ctx, cli, "", "install-1")
 			return err
 		},
 		"dex-config made": func(ctx context.Context, cli client.Client) error {

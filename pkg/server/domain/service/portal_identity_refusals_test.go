@@ -165,7 +165,7 @@ func TestASignInIsNotRenewedWithoutTheDexConfig(t *testing.T) {
 	svc, cli, _ := identities(t, nil)
 	require.NoError(t, svc.Store.Add(ctx, &model.User{Name: "fionnuala", Email: "fionnuala@example.com", DexSub: "CglmaW9ubnVhbGESBGxkYXA"}))
 	require.NoError(t, svc.KeepLogin(ctx, "fionnuala", &oauth2.Token{RefreshToken: "refresh-0"}))
-	require.NoError(t, cli.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: dexConfigName}}))
+	require.NoError(t, cli.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: DexConfigSecret}}))
 
 	_, err := svc.IdentityFor(ctx, "fionnuala", "key1")
 	assert.Equal(t, bcode.ErrInvalidDexConfig, err)

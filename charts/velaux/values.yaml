@@ -1,0 +1,150 @@
+# What this VelaUX serves: hub, the UI over the KubeVela on this cluster, or
+# portal, the Global Portal over many hubs. Install each into vela-system;
+# a hub and a portal can share a cluster.
+mode: hub
+
+image:
+  repository: oamdev/velaux
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+# A registry mirror the image is pulled through, such as registry.example.com.
+repo: ""
+imagePullSecrets: []
+
+replicas: 1
+# Defaults to kubevela-ux for a hub and kubevela-ux-portal for a portal.
+serviceAccountName: ""
+
+# kubeapi keeps VelaUX's records as ConfigMaps in the namespace named by
+# database; mongodb, mysql and postgres connect to dbURL.
+dbType: kubeapi
+# Defaults to kubevela for a hub and velaux-portal for a portal. A portal also
+# keeps each hub's key, its signing key, its Dex connectors and its users'
+# sign-ins as Secrets there.
+database: ""
+dbURL: ""
+# Make the kubeapi datastore's namespace. It is kept when the release is
+# uninstalled, with the records in it.
+createStoreNamespace: true
+
+serviceType: ClusterIP
+# Defaults to 30000 for a hub and 30001 for a portal; only with NodePort.
+nodePort: ""
+
+# An Ingress for domain, of the class gatewayDriver, with TLS from the Secret
+# secretName when set.
+domain: ""
+secretName: ""
+gatewayDriver: nginx
+
+# Also serve https on port 8443, from the Secret velaux-server-tls (a hub) or
+# velaux-portal-server-tls (a portal) in vela-system: tls.crt and tls.key you
+# put there, or a CA and certificate VelaUX makes there for its Service names.
+serviceTLS: false
+
+# Hub only. Act as the signed-in user on the cluster, so their RBAC applies.
+# The ServiceAccount may impersonate any user or group, so it can still do what
+# any of them can. When false, the ServiceAccount is cluster-admin and every
+# request runs as it.
+enableImpersonation: true
+# Experimental. A hub lets the Global Portal's rollouts install addons and
+# modules; a portal offers Rollouts, switched on in Platform settings.
+enableRollouts: false
+
+# A hub and a portal on one cluster, with no admin step: localHub on the
+# portal keeps a join token for the hub, and joinLocalPortal on the hub joins
+# with it. Both serve https as with serviceTLS. Install them in either order.
+localHub: false
+joinLocalPortal: false
+# The name the hub on this cluster joins as; the same on both releases.
+localHubName: local
+
+# Hub only. Join a Global Portal when this hub starts, with the join token from
+# the portal's Manage Hubs page, read from the Secret joinTokenSecret, key token.
+portal: {}
+#   url: https://portal.example.com
+#   hubName: eu-1
+#   hubURL: https://velaux-eu-1.example.com
+#   hubAlias: EU 1
+#   hubLabels:
+#     region: eu
+#   keyAllowedFrom: ["203.0.113.0/24"]
+#   joinTokenSecret: portal-join
+#   hubCABundle: ""
+#   portalCASecret: ""
+
+# Hub only. The Global Portal's sign-in connectors whose users this hub takes
+# through it ("local" for the portal's password users); empty takes everyone.
+portalAllowedConnectors: []
+# Hub only. Groups, one of which someone signed in through the Global Portal
+# must be in for this hub to take them; empty takes anyone.
+portalRequiredGroups: []
+
+# Networks (CIDRs) of the proxies in front of VelaUX, whose X-Forwarded-For
+# names the caller a service key's networks are checked against.
+trustedProxies: []
+# The longest a service key made here lives, as a Go duration.
+serviceKeyLifetime: 2160h
+# Portal only. How far through its life, in percent, each hub's key is
+# replaced; unset keeps VelaUX's default (67).
+hubKeyRenewAt: null
+# Portal only. The MiB of hubs' answers kept for the All Hubs pages, per
+# replica; unset keeps VelaUX's default (512).
+allHubsCacheSize: null
+# How often each caller may call and try to sign in, per replica; unset keys
+# keep VelaUX's defaults, and 0 is no limit.
+rateLimits: {}
+#   calls: 20
+#   callBurst: 60
+#   signIns: 5
+#   signInBurst: 10
+#   sourceSignIns: 30
+#   sourceSignInBurst: 30
+
+# Sign in through Dex, applied at every start and then locked in Platform
+# settings; false sets local sign-in the same way. Unset leaves it to Platform
+# settings. Needs publicURL and a Dex connector: in vela-system for a hub, in
+# the datastore namespace for a portal.
+sso: null
+# The address of Dex's Service, which VelaUX proxies /dex to; empty is
+# http://dex.vela-system:5556.
+dexServer: ""
+# The Secret in vela-system VelaUX writes Dex's config to, and Dex reads it
+# from; empty is dex-config on a hub, the dex addon's, and
+# velaux-portal-dex-config on a portal, so a hub and a portal on one cluster
+# never share one. A portal signing in through the dex addon names dex-config.
+dexConfigSecret: ""
+# With sso, no password sign-in anywhere.
+disablePasswordLogin: null
+# The address users reach VelaUX at: Dex's issuer and callback are built from it.
+publicURL: ""
+# A Secret in vela-system, with the keys username, password and email, the
+# first admin is made from at the first start.
+initAdminSecret: ""
+# Identity provider groups whose members hold platform roles, kept in step at
+# every SSO sign-in, such as {platform-admins: [admin]}.
+platformRoles: {}
+
+# Providers whose tokens machines sign in with, such as GitHub Actions, a
+# Kubernetes ServiceAccount or Okta. Each rule acts as a service account the
+# server makes and grants the permission sets named. Applied at start and
+# every 5 minutes, and changed only here; one dropped is removed and its
+# account disabled.
+tokenIntegrations: []
+#  - name: ci
+#    type: github            # okta, github, kubernetes or oidc
+#    issuer: https://token.actions.githubusercontent.com
+#    audience: velaux-portal
+#    rules:
+#      - claims:
+#          - {claim: repository, value: acme/platform}   # op: equals (default), prefix or glob
+#        account: hub-joiner
+#        permissions: [hubs-join]
+
+resources: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+podLabels: {}

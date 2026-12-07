@@ -33,3 +33,15 @@ func TestModeIsHubOrPortal(t *testing.T) {
 	c.Mode = "Portal"
 	assert.Len(t, c.Validate(), 1, "an unknown mode is refused at start-up, not treated as a hub")
 }
+
+func TestALocalHubIsAPortalsWithItsTokenSecret(t *testing.T) {
+	c := NewConfig()
+	c.Mode, c.LocalHub, c.LocalHubTokenSecret = ModePortal, "local", "velaux-local-hub-join"
+	assert.Empty(t, c.Validate())
+
+	c.LocalHubTokenSecret = ""
+	assert.Len(t, c.Validate(), 1, "no Secret to keep the token in")
+
+	c.Mode, c.LocalHubTokenSecret = ModeHub, "velaux-local-hub-join"
+	assert.Len(t, c.Validate(), 1, "only a portal keeps a token for a hub")
+}

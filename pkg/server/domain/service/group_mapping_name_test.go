@@ -69,3 +69,33 @@ func TestAServerMakesTheConfigMapItIsGiven(t *testing.T) {
 	require.NoError(t, cli.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: "velaux-portal-rbac-cm"}, &corev1.ConfigMap{}))
 	assert.Error(t, cli.Get(ctx, client.ObjectKey{Namespace: "vela-system", Name: GroupMappingConfigMapName}, &corev1.ConfigMap{}))
 }
+
+func TestPlatformRolesComeFromTheInstallsOwnConfigMap(t *testing.T) {
+	ctx := context.Background()
+	mappings := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: GroupMappingConfigMapName},
+		Data:       map[string]string{GroupPlatformRolesConfigMapKey: "old-admins: [admin]\n"},
+	}
+	installed := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "vela-system", Name: "velaux-platform-roles"},
+		Data:       map[string]string{GroupPlatformRolesConfigMapKey: "platform-admins: [admin]\n"},
+	}
+	svc, _ := gapMappingFixture(t, mappings, installed)
+	svc.PlatformRolesConfigMap = "velaux-platform-roles"
+
+	roles, named, err := svc.PlatformRolesFor(ctx, []string{"platform-admins", "old-admins"})
+
+	require.NoError(t, err)
+	assert.True(t, named)
+	assert.Equal(t, []string{"admin"}, roles, "only the install's ConfigMap grants platform roles")
+}
+
+func TestNoPlatformRolesWhenTheInstallsConfigMapIsGone(t *testing.T) {
+	svc, _ := gapMappingFixture(t)
+	svc.PlatformRolesConfigMap = "velaux-platform-roles"
+
+	_, named, err := svc.PlatformRolesFor(context.Background(), []string{"platform-admins"})
+
+	require.NoError(t, err)
+	assert.False(t, named)
+}

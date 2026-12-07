@@ -160,7 +160,7 @@ func (s *signIns) addUser(t *testing.T, name, signIn string, roles ...string) {
 func (s *signIns) dexConfig(t *testing.T) *model.DexConfig {
 	t.Helper()
 	secret := &corev1.Secret{}
-	require.NoError(t, s.cli.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: dexConfigName}, secret))
+	require.NoError(t, s.cli.Get(context.Background(), client.ObjectKey{Namespace: "vela-system", Name: DexConfigSecret}, secret))
 	cfg := &model.DexConfig{}
 	require.NoError(t, yaml.Unmarshal(secret.Data[secretDexConfigKey], cfg))
 	return cfg

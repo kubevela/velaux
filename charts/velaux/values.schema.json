@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "definitions": {
+    "name": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"},
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "optionalBool": {"type": ["boolean", "null"]},
+    "count": {"type": "integer", "minimum": 0},
+    "rate": {"type": "number", "minimum": 0}
+  },
+  "properties": {
+    "mode": {"enum": ["hub", "portal"]},
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": {"type": "string"},
+        "tag": {"type": "string"},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "repo": {"type": "string"},
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {"type": "string", "minLength": 1},
+          {"type": "object", "required": ["name"], "properties": {"name": {"type": "string", "minLength": 1}}}
+        ]
+      }
+    },
+    "replicas": {"$ref": "#/definitions/count"},
+    "serviceAccountName": {"type": "string"},
+    "dbType": {"enum": ["kubeapi", "mongodb", "mysql", "postgres"]},
+    "database": {"type": "string"},
+    "dbURL": {"type": "string"},
+    "createStoreNamespace": {"type": "boolean"},
+    "serviceType": {"enum": ["ClusterIP", "NodePort", "LoadBalancer"]},
+    "nodePort": {
+      "oneOf": [
+        {"type": "string", "maxLength": 0},
+        {"type": "integer", "minimum": 30000, "maximum": 32767}
+      ]
+    },
+    "domain": {"type": "string"},
+    "secretName": {"type": "string"},
+    "gatewayDriver": {"enum": ["nginx", "traefik"]},
+    "serviceTLS": {"type": "boolean"},
+    "enableImpersonation": {"type": "boolean"},
+    "enableRollouts": {"type": "boolean"},
+    "localHub": {"type": "boolean"},
+    "joinLocalPortal": {"type": "boolean"},
+    "localHubName": {"$ref": "#/definitions/name"},
+    "portal": {
+      "type": "object",
+      "properties": {
+        "url": {"type": "string", "minLength": 1},
+        "hubName": {"$ref": "#/definitions/name"},
+        "hubURL": {"type": "string", "minLength": 1},
+        "hubAlias": {"type": "string"},
+        "hubLabels": {"type": "object", "additionalProperties": {"type": "string"}},
+        "keyAllowedFrom": {"$ref": "#/definitions/strings"},
+        "joinTokenSecret": {"type": "string", "minLength": 1},
+        "hubCABundle": {"type": "string"},
+        "portalCASecret": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "portalAllowedConnectors": {"$ref": "#/definitions/strings"},
+    "portalRequiredGroups": {"$ref": "#/definitions/strings"},
+    "trustedProxies": {"$ref": "#/definitions/strings"},
+    "serviceKeyLifetime": {"type": "string", "minLength": 1},
+    "hubKeyRenewAt": {"type": ["integer", "null"], "minimum": 1, "maximum": 99},
+    "allHubsCacheSize": {"type": ["integer", "null"], "minimum": 1},
+    "rateLimits": {
+      "type": "object",
+      "properties": {
+        "calls": {"$ref": "#/definitions/rate"},
+        "callBurst": {"$ref": "#/definitions/count"},
+        "signIns": {"$ref": "#/definitions/rate"},
+        "signInBurst": {"$ref": "#/definitions/count"},
+        "sourceSignIns": {"$ref": "#/definitions/rate"},
+        "sourceSignInBurst": {"$ref": "#/definitions/count"}
+      },
+      "additionalProperties": false
+    },
+    "sso": {"$ref": "#/definitions/optionalBool"},
+    "dexServer": {"type": "string"},
+    "dexConfigSecret": {"type": "string"},
+    "disablePasswordLogin": {"$ref": "#/definitions/optionalBool"},
+    "publicURL": {"type": "string"},
+    "initAdminSecret": {"type": "string"},
+    "platformRoles": {"type": "object", "additionalProperties": {"$ref": "#/definitions/strings"}},
+    "tokenIntegrations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "issuer", "audience", "rules"],
+        "properties": {
+          "name": {"$ref": "#/definitions/name"},
+          "alias": {"type": "string"},
+          "type": {"enum": ["okta", "github", "kubernetes", "oidc"]},
+          "issuer": {"type": "string", "minLength": 1},
+          "audience": {"type": "string", "minLength": 1},
+          "jwksURL": {"type": "string"},
+          "caBundle": {"type": "string"},
+          "disabled": {"type": "boolean"},
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["claims", "account", "permissions"],
+              "properties": {
+                "claims": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "required": ["claim", "value"],
+                    "properties": {
+                      "claim": {"type": "string", "minLength": 1},
+                      "op": {"enum": ["equals", "prefix", "glob"]},
+                      "value": {"type": "string", "minLength": 1}
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "account": {"$ref": "#/definitions/name"},
+                "permissions": {"$ref": "#/definitions/strings"},
+                "hubLabels": {"$ref": "#/definitions/strings"}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "resources": {"type": "object"},
+    "nodeSelector": {"type": "object", "additionalProperties": {"type": "string"}},
+    "tolerations": {"type": "array"},
+    "affinity": {"type": "object"},
+    "podAnnotations": {"type": "object", "additionalProperties": {"type": "string"}},
+    "podLabels": {"type": "object", "additionalProperties": {"type": "string"}}
+  }
+}

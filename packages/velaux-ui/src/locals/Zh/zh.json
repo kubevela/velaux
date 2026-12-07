@@ -1264,5 +1264,10 @@
   "This upgrade changes how {{addon}} works": "此次升级会改变 {{addon}} 的行为",
   "Upgrading from {{from}} to {{to}} crosses a breaking change. Tick each one to accept it.": "从 {{from}} 升级到 {{to}} 包含不兼容变更，请逐项勾选确认。",
   "from {{from}} to {{to}}": "从 {{from}} 到 {{to}}",
-  "It leaves out definitions these Applications still use": "升级后将不再提供以下应用仍在使用的定义"
+  "It leaves out definitions these Applications still use": "升级后将不再提供以下应用仍在使用的定义",
+  "Set by the install": "由安装设置",
+  "Service account, set by the install": "服务账号，由安装设置",
+  "Made by the install for its token integrations. Disabling it here holds; to remove it, drop it from the install's tokenIntegrations.": "由安装为其令牌集成创建。在此禁用会保持生效；如需移除，请从安装的 tokenIntegrations 中删除。",
+  "Changed only by the install": "只能通过安装修改",
+  "Set by the install: change it in the install's tokenIntegrations.": "由安装设置：请在安装的 tokenIntegrations 中修改。"
 }

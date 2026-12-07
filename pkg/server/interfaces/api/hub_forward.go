@@ -96,6 +96,10 @@ func (f *hubForwarder) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 			return
 		}
 		if l := service.KeyLimitFrom(req.Context()); l != nil {
+			if !l.ReachesHubs() {
+				bcode.ReturnHTTPError(req, res, bcode.ErrServiceKeyAction)
+				return
+			}
 			if limit, err = f.identity.LimitFor(req.Context(), l.Sets, l.Rules, service.KeyID(key)); err != nil {
 				bcode.ReturnHTTPError(req, res, err)
 				return

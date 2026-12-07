@@ -289,7 +289,7 @@ func TestThePortalRenewsWithTheLoginProviderItIsConfiguredWith(t *testing.T) {
 	idp := newIdP(t)
 	dex := func(data map[string][]byte) *portalIdentityServiceImpl {
 		cli := fake.NewClientBuilder().WithScheme(common2.Scheme).Build()
-		require.NoError(t, cli.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: dexConfigName, Namespace: velatypes.DefaultKubeVelaNS}, Data: data}))
+		require.NoError(t, cli.Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: DexConfigSecret, Namespace: velatypes.DefaultKubeVelaNS}, Data: data}))
 		return &portalIdentityServiceImpl{KubeClient: cli}
 	}
 	config := func(issuer string) map[string][]byte {

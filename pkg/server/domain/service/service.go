@@ -31,6 +31,9 @@ var needInitData []DataInit
 
 // InitServiceBean init all service instance
 func InitServiceBean(c config.Config) []interface{} {
+	if c.DexConfigSecret != "" {
+		DexConfigSecret = c.DexConfigSecret
+	}
 	clusterService := NewClusterService()
 	rbacService := NewRBACService()
 	projectService := NewProjectService()
@@ -42,7 +45,14 @@ func InitServiceBean(c config.Config) []interface{} {
 	addonService := NewAddonService(c.AddonCacheTime)
 	envBindingService := NewEnvBindingService()
 	portalTrustService := NewPortalTrustService(c.PortalAllowedConnectors, c.PortalRequiredGroups)
-	systemInfoService := NewSystemInfoService(c.LoginMode(), c.PublicURL)
+	// A portal keeps its signing key and Dex connectors beside its other
+	// Secrets, in its datastore namespace, so it needs no read of Secrets in
+	// vela-system it cannot name.
+	secretNamespace := ""
+	if c.Mode == config.ModePortal {
+		secretNamespace = c.Datastore.Database
+	}
+	systemInfoService := NewSystemInfoService(c.LoginMode(), c.PublicURL, secretNamespace)
 	helmService := NewHelmService()
 	userService := NewUserService(c.InitAdminSecret, c.LoginMode())
 	authenticationService := NewAuthenticationService()
@@ -56,7 +66,7 @@ func InitServiceBean(c config.Config) []interface{} {
 	velaQLService := NewVelaQLService()
 	expressionService := NewExpressionService(c.EnableCelExpressions)
 	reportService := NewReportService()
-	groupMappingService := NewGroupMappingService(c.RBACConfigMap)
+	groupMappingService := NewGroupMappingService(c.RBACConfigMap, c.PlatformRolesConfigMap)
 	permissionSetService := NewPermissionSetService()
 	needInitData = []DataInit{pluginService, clusterService, rbacService, targetService, projectService.(DataInit), envService.(DataInit), systemInfoService, addonService, reportService.(DataInit), groupMappingService, userService.(DataInit), portalTrustService.(DataInit), permissionSetService.(DataInit), authenticationService.(DataInit)}
 	if c.Mode == config.ModePortal {

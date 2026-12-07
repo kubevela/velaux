@@ -14,6 +14,8 @@ export type User = {
   service?: boolean;
   /** A service account this hub made for its Global Portal's account of the same name. */
   fromPortal?: boolean;
+  /** A service account the install declares for its token integrations. */
+  installed?: boolean;
   /** The user's own limit on calls; absent is the server's. */
   callLimit?: CallLimit;
   /** Puts the user back on the server's limit, when updating. */

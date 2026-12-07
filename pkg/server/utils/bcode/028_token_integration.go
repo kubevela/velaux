@@ -31,4 +31,14 @@ var (
 	ErrTokenAccount = NewBcode(403, 28006, "the token rule's service account is gone or was made again since the rule; save the rule again to point it at the account as it is now")
 	// ErrTokenIntegrationNotFound is a token integration that does not exist
 	ErrTokenIntegrationNotFound = NewBcode(404, 28007, "the token integration does not exist")
+	// ErrTokenIntegrationInstalled is a change to an integration the install declares
+	ErrTokenIntegrationInstalled = NewBcode(400, 28008, "the token integration is set by VelaUX's install; change it in the install's tokenIntegrations")
+	// ErrTokenIntegrationExists is a token integration named as one that exists
+	ErrTokenIntegrationExists = NewBcode(409, 28010, "a token integration of that name already exists")
+	// ErrTokenIntegrationSameIssuer is a second token integration for one issuer and audience
+	ErrTokenIntegrationSameIssuer = NewBcode(400, 28011, "another token integration already trusts this issuer and audience, and only one could match a token; add the rules to that one")
+	// ErrTokenRuleAccount is a token rule acting as no service account made here
+	ErrTokenRuleAccount = NewBcode(400, 28012, "each token rule acts as a service account made on this VelaUX, on the Users page; make it there first")
+	// ErrTokenAccountInstalled is a service account only the install's integrations act as
+	ErrTokenAccountInstalled = NewBcode(400, 28009, "the service account is set by VelaUX's install; only the install's token integrations act as it")
 )

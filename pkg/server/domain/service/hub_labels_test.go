@@ -90,7 +90,7 @@ func TestPortalSaysWhatHubsShouldTrust(t *testing.T) {
 	assert.Equal(t, apisv1.PortalTrust{PortalKey: "cG9ydGFsLWtleQ=="}, *trust, "with no login provider, only the portal's key")
 
 	require.NoError(t, cli.Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: dexConfigName, Namespace: "vela-system"},
+		ObjectMeta: metav1.ObjectMeta{Name: DexConfigSecret, Namespace: "vela-system"},
 		Data:       map[string][]byte{secretDexConfigKey: []byte("issuer: https://portal.example.com/dex\nstaticClients:\n- id: velaux\n  secret: s\n")},
 	}))
 	trust, err = svc.TrustForHubs(ctx)

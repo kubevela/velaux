@@ -98,6 +98,8 @@ type TokenIntegration struct {
 	// CABundle is the PEM CA to trust when fetching keys; empty is the system's.
 	CABundle string `json:"caBundle,omitempty"`
 	Disabled bool   `json:"disabled,omitempty"`
+	// Installed marks an integration the install declares: changed only there.
+	Installed bool `json:"installed,omitempty"`
 	// Rules are checked in order; the first whose claims all match wins.
 	Rules []TokenRule `json:"rules,omitempty" gorm:"serializer:json"`
 }

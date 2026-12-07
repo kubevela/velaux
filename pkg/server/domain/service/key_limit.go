@@ -65,6 +65,20 @@ func KeyCreatorFrom(ctx context.Context) string {
 	return c
 }
 
+// ReachesHubs is whether anything the limit allows is done on a hub: sets
+// that only manage a Global Portal's hubs allow nothing there.
+func (l *KeyLimit) ReachesHubs() bool {
+	if l == nil || len(l.Rules) > 0 {
+		return true
+	}
+	for _, s := range l.Sets {
+		if !hubManagementSets[s] {
+			return true
+		}
+	}
+	return false
+}
+
 // Passed is whether a permission check has allowed the call.
 func (l *KeyLimit) Passed() bool {
 	return l != nil && l.passed.Load()

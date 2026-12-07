@@ -38,18 +38,33 @@ func TestEachInstallSignsSessionsWithAKeyOfItsOwn(t *testing.T) {
 	}
 	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(shared).Build()
 
-	eu, err := loadTokenSigningKey(ctx, cli, "q7wz4m2kcx9tbn5v")
+	eu, err := loadTokenSigningKey(ctx, cli, "", "q7wz4m2kcx9tbn5v")
 	require.NoError(t, err)
-	lone, err := loadTokenSigningKey(ctx, cli, "h2dk8sp6rjx4wfcl")
+	lone, err := loadTokenSigningKey(ctx, cli, "", "h2dk8sp6rjx4wfcl")
 	require.NoError(t, err)
 	assert.NotEqual(t, eu, lone, "a session one install signs is never another's")
 	assert.NotEqual(t, string(shared.Data[tokenSigningKeyField]), eu, "the key every install shared is not taken up")
 
-	again, err := loadTokenSigningKey(ctx, cli, "q7wz4m2kcx9tbn5v")
+	again, err := loadTokenSigningKey(ctx, cli, "", "q7wz4m2kcx9tbn5v")
 	require.NoError(t, err)
 	assert.Equal(t, eu, again, "a restart keeps the install's key, and its sessions")
 
 	secret := &corev1.Secret{}
-	require.NoError(t, cli.Get(ctx, tokenSigningKeyName("q7wz4m2kcx9tbn5v"), secret))
+	require.NoError(t, cli.Get(ctx, tokenSigningKeyName("", "q7wz4m2kcx9tbn5v"), secret))
 	assert.Equal(t, "q7wz4m2kcx9tbn5v", secret.Annotations["velaux.oam.dev/install"], "named for the install it signs for")
+}
+
+func TestAPortalKeepsItsSigningKeyInItsOwnNamespace(t *testing.T) {
+	ctx := context.Background()
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).Build()
+	svc := systemInfoServiceImpl{KubeClient: cli, secretNamespace: "velaux-portal"}
+	key, err := svc.loadSigningKey(ctx, "q7wz4m2kcx9tbn5v")
+	require.NoError(t, err)
+
+	name := tokenSigningKeyName("", "q7wz4m2kcx9tbn5v")
+	assert.Equal(t, velatypes.DefaultKubeVelaNS, name.Namespace, "a hub's stays where it always was")
+	name.Namespace = "velaux-portal"
+	secret := &corev1.Secret{}
+	require.NoError(t, cli.Get(ctx, name, secret), "a portal may read no Secret in vela-system it cannot name in advance")
+	assert.Equal(t, key, string(secret.Data[tokenSigningKeyField]))
 }

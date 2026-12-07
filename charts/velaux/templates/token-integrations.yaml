@@ -1,0 +1,19 @@
+{{- /* Always made, so that dropping the last integration removes it. A claim matches by equals unless it says otherwise. */ -}}
+{{- $ins := deepCopy (default list .Values.tokenIntegrations) }}
+{{- range $in := $ins }}
+{{- range $r := (default list $in.rules) }}
+{{- range $c := (default list $r.claims) }}
+{{- $_ := set $c "op" (default "equals" $c.op) }}
+{{- end }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "velaux.tokenIntegrationsConfigMap" . }}
+  namespace: vela-system
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+data:
+  integrations: |
+    {{- toYaml $ins | nindent 4 }}

@@ -20,6 +20,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,6 +48,12 @@ const joinTokenLifetime = time.Hour
 const joinTimeout = 30 * time.Second
 
 func (h *hubServiceImpl) CreateJoinToken(ctx context.Context, creator string) (*apisv1.CreateJoinTokenResponse, error) {
+	return h.CreateJoinTokenFor(ctx, creator, "", "")
+}
+
+// CreateJoinTokenFor makes a token only the hub name at url may join with;
+// an empty name or url leaves that one open.
+func (h *hubServiceImpl) CreateJoinTokenFor(ctx context.Context, creator, name, url string) (*apisv1.CreateJoinTokenResponse, error) {
 	id, err := randomHex(8)
 	if err != nil {
 		return nil, err
@@ -54,12 +62,41 @@ func (h *hubServiceImpl) CreateJoinToken(ctx context.Context, creator string) (*
 	if err != nil {
 		return nil, err
 	}
-	token := &model.JoinToken{ID: id, Hash: hashSecret(secret), Creator: creator, ExpiresAt: time.Now().Add(joinTokenLifetime), HubLabels: HubLabelsOf(ctx)}
+	token := &model.JoinToken{ID: id, Hash: hashSecret(secret), Creator: creator, ExpiresAt: time.Now().Add(joinTokenLifetime), HubLabels: HubLabelsOf(ctx), Hub: name, URL: url}
 	if err := h.Store.Add(ctx, token); err != nil {
 		return nil, err
 	}
 	klog.Infof("join token %s made by %s", id, creator)
 	return &apisv1.CreateJoinTokenResponse{Token: JoinTokenPrefix + id + "_" + secret, ExpiresAt: token.ExpiresAt}, nil
+}
+
+// RevokeJoinToken makes a join token unusable; one already used or unknown is
+// no error.
+func (h *hubServiceImpl) RevokeJoinToken(ctx context.Context, token string) error {
+	id, _, ok := strings.Cut(strings.TrimPrefix(token, JoinTokenPrefix), "_")
+	if !strings.HasPrefix(token, JoinTokenPrefix) || !ok || id == "" {
+		return nil
+	}
+	if err := h.Store.Delete(ctx, &model.JoinToken{ID: id}); err != nil && !errors.Is(err, datastore.ErrRecordNotExist) {
+		return err
+	}
+	return nil
+}
+
+// JoinTokenUnused is whether token is one a hub could still join with before
+// it expires: made here and not yet used or revoked.
+func (h *hubServiceImpl) JoinTokenUnused(ctx context.Context, token string) (bool, error) {
+	id, _, ok := strings.Cut(strings.TrimPrefix(token, JoinTokenPrefix), "_")
+	if !strings.HasPrefix(token, JoinTokenPrefix) || !ok || id == "" {
+		return false, nil
+	}
+	if err := h.Store.Get(ctx, &model.JoinToken{ID: id}); err != nil {
+		if errors.Is(err, datastore.ErrRecordNotExist) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // JoinHub adds the hub a join token is presented for, as CreateHub would,
@@ -81,6 +118,10 @@ func (h *hubServiceImpl) JoinHub(ctx context.Context, req apisv1.JoinHubRequest)
 	}
 	if !carries(req.Labels, token.HubLabels) {
 		return nil, bcode.ErrServiceKeyHubLabels
+	}
+	if (token.Hub != "" && req.Name != token.Hub) || (token.URL != "" && req.URL != token.URL) {
+		klog.Infof("hub %s at %s refused: join token %s is for hub %s at %s", req.Name, req.URL, id, token.Hub, token.URL)
+		return nil, bcode.ErrJoinTokenInvalid
 	}
 	// The token is claimed by deleting it, which only one join can do, and
 	// put back if the hub is refused.
@@ -129,22 +170,39 @@ type JoinConfig struct {
 	// AllowedFrom limits the key the hub makes for the portal to the
 	// portal's networks.
 	AllowedFrom []string
+	// PortalCABundle is the CA the portal's certificate is checked against,
+	// when it is not one the system trusts.
+	PortalCABundle string
 }
 
-// JoinPortal adds this hub to a portal, once: it makes a service key for the
-// portal, presents it with the join token, and trusts what the portal answers.
-// A refused join leaves no key behind.
+// ErrNoJoinToken is a hub that has not joined its portal and has no token to
+// join with yet.
+var ErrNoJoinToken = errors.New("no join token yet")
+
+// JoinPortal adds this hub to a portal: it makes a service key for the portal,
+// presents it with the join token, and trusts what the portal answers. Once
+// joined it joins again only when given another token, such as after the
+// portal removed it, and the key it made for the earlier join goes. A refused
+// join leaves no key behind.
 func (p *portalTrustServiceImpl) JoinPortal(ctx context.Context, cfg JoinConfig) error {
 	t, err := p.trust(ctx)
 	if err != nil {
 		return err
 	}
-	if t.JoinedPortal == cfg.PortalURL {
+	rejoin := t.JoinedPortal == cfg.PortalURL
+	if rejoin && (cfg.Token == "" || t.JoinedWith == "" || hashSecret(cfg.Token) == t.JoinedWith) {
 		return nil
 	}
 	u, err := url.Parse(cfg.PortalURL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
 		return fmt.Errorf("the portal URL %q must be https (http only for localhost)", cfg.PortalURL)
+	}
+	client, err := portalClient(cfg.PortalCABundle)
+	if err != nil {
+		return err
+	}
+	if cfg.Token == "" {
+		return ErrNoJoinToken
 	}
 	key, err := p.ServiceKeys.CreateServiceKey(ctx, "portal-join", apisv1.CreateServiceKeyRequest{
 		Name: "portal", Scope: model.ServiceKeyScopePortal, AllowedFrom: cfg.AllowedFrom,
@@ -152,7 +210,7 @@ func (p *portalTrustServiceImpl) JoinPortal(ctx context.Context, cfg JoinConfig)
 	if err != nil {
 		return err
 	}
-	trust, err := postJoin(ctx, cfg, key.Key)
+	trust, err := postJoin(ctx, client, cfg, key.Key)
 	if err != nil {
 		if derr := p.ServiceKeys.DeleteServiceKey(ctx, key.ID); derr != nil {
 			klog.Warningf("removing service key %s after a refused join: %s", key.ID, derr.Error())
@@ -168,9 +226,16 @@ func (p *portalTrustServiceImpl) JoinPortal(ctx context.Context, cfg JoinConfig)
 	if err := p.Store.Get(ctx, joined); err != nil {
 		return err
 	}
-	joined.JoinedPortal = cfg.PortalURL
+	earlier := joined.JoinedKey
+	joined.JoinedPortal, joined.JoinedWith, joined.JoinedKey = cfg.PortalURL, hashSecret(cfg.Token), key.ID
 	if err := p.Store.Put(ctx, joined); err != nil {
 		return err
+	}
+	if earlier != "" && earlier != key.ID {
+		// The portal this hub joined before no longer holds it.
+		if err := p.ServiceKeys.DeleteServiceKey(ctx, earlier); err != nil && !errors.Is(err, bcode.ErrServiceKeyNotFound) {
+			klog.Warningf("removing service key %s made for an earlier join: %s", earlier, err.Error())
+		}
 	}
 	p.mu.Lock()
 	p.cached = nil
@@ -185,7 +250,7 @@ type JoinRefusedError struct{ Reason string }
 
 func (e *JoinRefusedError) Error() string { return "the portal refused the join: " + e.Reason }
 
-func postJoin(ctx context.Context, cfg JoinConfig, key string) (*apisv1.PortalTrust, error) {
+func postJoin(ctx context.Context, client *http.Client, cfg JoinConfig, key string) (*apisv1.PortalTrust, error) {
 	body, err := json.Marshal(apisv1.JoinHubRequest{
 		Token: cfg.Token, Name: cfg.Name, Alias: cfg.Alias, Labels: cfg.Labels, URL: cfg.URL, Key: key, CABundle: cfg.CABundle,
 	})
@@ -199,7 +264,7 @@ func postJoin(ctx context.Context, cfg JoinConfig, key string) (*apisv1.PortalTr
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("joining the portal: %w", err)
 	}
@@ -221,4 +286,20 @@ func postJoin(ctx context.Context, cfg JoinConfig, key string) (*apisv1.PortalTr
 		return nil, err
 	}
 	return &trust, nil
+}
+
+// portalClient calls the portal, checking its certificate against caBundle
+// when one is given.
+func portalClient(caBundle string) (*http.Client, error) {
+	if caBundle == "" {
+		return http.DefaultClient, nil
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM([]byte(caBundle)) {
+		return nil, errors.New("--portal-ca-bundle holds no PEM certificate")
+	}
+	return &http.Client{Transport: &http.Transport{
+		Proxy:           http.ProxyFromEnvironment,
+		TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+	}}, nil
 }

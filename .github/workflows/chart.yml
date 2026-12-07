@@ -1,0 +1,81 @@
+name: Publish Chart
+
+# A release tag publishes charts/velaux to kubevela/charts, served at
+# https://kubevela.github.io/charts. A pull request changing the chart packages
+# it the same way into a throwaway clone, so a release never finds it broken.
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "charts/**"
+      - "hack/chart/**"
+      - ".github/workflows/chart.yml"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release tag to publish the chart of, such as v1.12.0"
+        required: true
+      overwrite:
+        description: "Replace the chart if that version is already published"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-chart:
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      OVERWRITE: ${{ github.event_name == 'workflow_dispatch' && inputs.overwrite || false }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Install Helm
+        uses: azure/setup-helm@b9e51907a09c216f16ebe8536097933489208112 # v4.3.0
+        with:
+          version: v3.22.1
+
+      - name: Package into a throwaway clone
+        if: github.event_name == 'pull_request'
+        run: |
+          git clone --depth 1 https://github.com/kubevela/charts.git kubevela-charts
+          hack/chart/publish.sh "v0.0.0-pr.${{ github.event.pull_request.number }}" kubevela-charts
+
+      - uses: jnwng/github-app-installation-token-action@c54add4c02866dc41e106745ac6dcf5cdd6339e5 # v2
+        if: github.event_name != 'pull_request'
+        id: get_app_token
+        with:
+          appId: 340472
+          installationId: 38064967
+          privateKey: ${{ secrets.GH_KUBEVELA_APP_PRIVATE_KEY }}
+
+      - name: Publish to kubevela/charts
+        if: github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ steps.get_app_token.outputs.token }}
+        run: |
+          git config --global user.email "135009839+kubevela[bot]@users.noreply.github.com"
+          git config --global user.name "kubevela[bot]"
+          flags=""
+          if [ "$OVERWRITE" = "true" ]; then flags="--overwrite"; fi
+          # Other repos publish here too: on a rejected push, start again from
+          # the index as it now is.
+          for attempt in 1 2 3; do
+            rm -rf kubevela-charts
+            git clone --depth 1 "https://x-access-token:${TOKEN}@github.com/kubevela/charts.git" kubevela-charts
+            hack/chart/publish.sh "$TAG" kubevela-charts $flags
+            git -C kubevela-charts add docs/
+            git -C kubevela-charts commit -m "update velaux chart ${TAG}"
+            if git -C kubevela-charts push origin HEAD:main; then
+              exit 0
+            fi
+            echo "push rejected, attempt ${attempt} of 3"
+            sleep $((attempt * 10))
+          done
+          exit 1

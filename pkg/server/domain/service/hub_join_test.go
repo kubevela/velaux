@@ -19,6 +19,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"net/http"
@@ -32,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
+	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
@@ -162,7 +164,21 @@ type fakePortal struct {
 
 func (f *fakePortal) serve(t *testing.T) *httptest.Server {
 	t.Helper()
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := httptest.NewServer(f.handler())
+	t.Cleanup(s.Close)
+	return s
+}
+
+// serveTLS is the portal over https, with a certificate of its own CA.
+func (f *fakePortal) serveTLS(t *testing.T) *httptest.Server {
+	t.Helper()
+	s := httptest.NewTLSServer(f.handler())
+	t.Cleanup(s.Close)
+	return s
+}
+
+func (f *fakePortal) handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/hub_join" {
@@ -178,9 +194,30 @@ func (f *fakePortal) serve(t *testing.T) *httptest.Server {
 			return
 		}
 		_ = json.NewEncoder(w).Encode(apisv1.PortalTrust{PortalKey: fakePortalKey})
-	}))
-	t.Cleanup(s.Close)
-	return s
+	})
+}
+
+func TestAHubJoinsAPortalWhoseCertificateItIsGivenTheCAOf(t *testing.T) {
+	ctx := context.Background()
+	keys, store := serviceKeys(t)
+	trust := &portalTrustServiceImpl{Store: store, ServiceKeys: keys}
+	portal := (&fakePortal{}).serveTLS(t)
+	join := JoinConfig{PortalURL: portal.URL, Token: "vjt_1_s", Name: "local", URL: "https://velaux-server.vela-system.svc:8443"}
+
+	assert.Error(t, trust.JoinPortal(ctx, join), "a certificate from a CA the hub was not given")
+
+	join.PortalCABundle = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: portal.Certificate().Raw}))
+	require.NoError(t, trust.JoinPortal(ctx, join))
+	got, err := trust.GetPortalTrust(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, fakePortalKey, got.PortalKey)
+}
+
+func TestAnUnreadablePortalCABundleIsRefused(t *testing.T) {
+	keys, store := serviceKeys(t)
+	trust := &portalTrustServiceImpl{Store: store, ServiceKeys: keys}
+	err := trust.JoinPortal(context.Background(), JoinConfig{PortalURL: "https://portal.example.com", PortalCABundle: "not pem", Name: "local", URL: "https://hub.example.com"})
+	assert.ErrorContains(t, err, "--portal-ca-bundle")
 }
 
 func TestHubJoinsItsPortal(t *testing.T) {
@@ -287,4 +324,108 @@ func TestAHubTriesAgainWhileThePortalCannotReachIt(t *testing.T) {
 	list, err := keys.ListServiceKeys(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, list.Keys, "and it leaves no key behind")
+}
+
+func TestAJoinedHubNeedsNoTokenAndAnUnjoinedOneWaitsForOne(t *testing.T) {
+	ctx := context.Background()
+	keys, store := serviceKeys(t)
+	trust := &portalTrustServiceImpl{Store: store, ServiceKeys: keys}
+	portal := &fakePortal{}
+	join := JoinConfig{PortalURL: portal.serve(t).URL, Name: "local", URL: "https://velaux-server.vela-system.svc:8443"}
+
+	assert.ErrorIs(t, trust.JoinPortal(ctx, join), ErrNoJoinToken)
+	assert.Empty(t, portal.joins, "nothing is sent without a token")
+
+	join.Token = "vjt_1_s"
+	require.NoError(t, trust.JoinPortal(ctx, join))
+	join.Token = ""
+	assert.NoError(t, trust.JoinPortal(ctx, join), "a hub that has joined needs no token after a restart")
+}
+
+func TestAHubGivenANewJoinTokenJoinsAgain(t *testing.T) {
+	ctx := context.Background()
+	keys, store := serviceKeys(t)
+	trust := &portalTrustServiceImpl{Store: store, ServiceKeys: keys}
+	portal := &fakePortal{}
+	join := JoinConfig{PortalURL: portal.serve(t).URL, Name: "eu-1", URL: "https://eu-1.example.com", Token: "vjt_1_s"}
+	require.NoError(t, trust.JoinPortal(ctx, join))
+
+	require.NoError(t, trust.JoinPortal(ctx, join))
+	assert.Len(t, portal.joins, 1, "the token it joined with is spent: a restart sends nothing")
+
+	join.Token = "vjt_2_s"
+	require.NoError(t, trust.JoinPortal(ctx, join), "a hub the portal removed comes back with a new token")
+	assert.Len(t, portal.joins, 2)
+
+	list, err := keys.ListServiceKeys(ctx)
+	require.NoError(t, err)
+	var portalKeys int
+	for _, k := range list.Keys {
+		if k.Scope == model.ServiceKeyScopePortal {
+			portalKeys++
+		}
+	}
+	assert.Equal(t, 1, portalKeys, "the key the portal no longer holds goes with the old join")
+}
+
+func TestAHubThatJoinedBeforeItsTokenWasRecordedStaysJoined(t *testing.T) {
+	ctx := context.Background()
+	keys, store := serviceKeys(t)
+	trust := &portalTrustServiceImpl{Store: store, ServiceKeys: keys}
+	portal := &fakePortal{}
+	url := portal.serve(t).URL
+	joined := model.NewPortalTrust()
+	joined.JoinedPortal = url
+	require.NoError(t, store.Add(ctx, joined))
+
+	require.NoError(t, trust.JoinPortal(ctx, JoinConfig{PortalURL: url, Name: "eu-1", URL: "https://eu-1.example.com", Token: "vjt_1_spent"}))
+	assert.Empty(t, portal.joins, "the token it still holds is the one it joined with, spent")
+}
+
+func TestJoiningAgainKeepsAPortalKeyMadeByHand(t *testing.T) {
+	ctx := context.Background()
+	keys, store := serviceKeys(t)
+	trust := &portalTrustServiceImpl{Store: store, ServiceKeys: keys}
+	portal := &fakePortal{}
+	join := JoinConfig{PortalURL: portal.serve(t).URL, Name: "eu-1", URL: "https://eu-1.example.com", Token: "vjt_1_s"}
+	require.NoError(t, trust.JoinPortal(ctx, join))
+	byHand, err := keys.CreateServiceKey(ctx, "admin", apisv1.CreateServiceKeyRequest{Name: "added-by-hand", Scope: model.ServiceKeyScopePortal})
+	require.NoError(t, err)
+
+	join.Token = "vjt_2_s"
+	require.NoError(t, trust.JoinPortal(ctx, join))
+
+	assert.ElementsMatch(t, []string{byHand.ID, joinedKey(t, store)}, portalKeyIDs(t, keys), "only the earlier join's key goes")
+}
+
+func TestJoiningAnotherPortalDropsTheFirstPortalsKey(t *testing.T) {
+	ctx := context.Background()
+	keys, store := serviceKeys(t)
+	trust := &portalTrustServiceImpl{Store: store, ServiceKeys: keys}
+	a, b := &fakePortal{}, &fakePortal{}
+	require.NoError(t, trust.JoinPortal(ctx, JoinConfig{PortalURL: a.serve(t).URL, Name: "eu-1", URL: "https://eu-1.example.com", Token: "vjt_1_s"}))
+
+	require.NoError(t, trust.JoinPortal(ctx, JoinConfig{PortalURL: b.serve(t).URL, Name: "eu-1", URL: "https://eu-1.example.com", Token: "vjt_2_s"}))
+
+	assert.Equal(t, []string{joinedKey(t, store)}, portalKeyIDs(t, keys), "the first portal no longer holds this hub")
+}
+
+func joinedKey(t *testing.T, store datastore.DataStore) string {
+	t.Helper()
+	trust := model.NewPortalTrust()
+	require.NoError(t, store.Get(context.Background(), trust))
+	return trust.JoinedKey
+}
+
+func portalKeyIDs(t *testing.T, keys *serviceKeyServiceImpl) []string {
+	t.Helper()
+	list, err := keys.ListServiceKeys(context.Background())
+	require.NoError(t, err)
+	ids := []string{}
+	for _, k := range list.Keys {
+		if k.Scope == model.ServiceKeyScopePortal {
+			ids = append(ids, k.ID)
+		}
+	}
+	return ids
 }

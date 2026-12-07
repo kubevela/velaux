@@ -1960,6 +1960,8 @@ type UserBase struct {
 	Service bool `json:"service,omitempty"`
 	// FromPortal is a service account made for a Global Portal's account of the same name.
 	FromPortal bool `json:"fromPortal,omitempty"`
+	// Installed is a service account the install declares for its token integrations.
+	Installed bool `json:"installed,omitempty"`
 	// CallLimit is the user's own limit on calls; absent is the server's.
 	CallLimit *CallLimit `json:"callLimit,omitempty"`
 	// SignIn is how the user last signed in: password, or sso: and the connector.
@@ -2907,6 +2909,8 @@ type TokenIntegration struct {
 	// CABundle is the PEM CA to trust when fetching keys.
 	CABundle string `json:"caBundle,omitempty" optional:"true"`
 	Disabled bool   `json:"disabled,omitempty" optional:"true"`
+	// Installed is an integration the install declares, changed only there.
+	Installed bool `json:"installed,omitempty" optional:"true"`
 	// Rules are checked in order; the first whose claims all match wins.
 	Rules      []TokenRule `json:"rules,omitempty" optional:"true"`
 	CreateTime time.Time   `json:"createTime,omitempty" optional:"true"`

@@ -281,7 +281,13 @@ class Users extends Component<Props, State> {
               <span style={{ marginLeft: 8 }}>
                 <StatusBadge
                   tone="neutral"
-                  label={record.fromPortal ? 'Service account, Global Portal' : 'Service account'}
+                  label={
+                    record.fromPortal
+                      ? 'Service account, Global Portal'
+                      : record.installed
+                        ? 'Service account, set by the install'
+                        : 'Service account'
+                  }
                   title={
                     record.fromPortal
                       ? i18n
@@ -289,7 +295,13 @@ class Users extends Component<Props, State> {
                             "Made for the Global Portal's service account of this name. Grant it project roles to let its keys work here."
                           )
                           .toString()
-                      : undefined
+                      : record.installed
+                        ? i18n
+                            .t(
+                              "Made by the install for its token integrations. Disabling it here holds; to remove it, drop it from the install's tokenIntegrations."
+                            )
+                            .toString()
+                        : undefined
                   }
                 />
               </span>
@@ -335,8 +347,8 @@ class Users extends Component<Props, State> {
                   g.from === 'scim'
                     ? i18n.t('From SCIM').toString()
                     : g.from === 'both'
-                    ? i18n.t('From SCIM and the last sign-in').toString()
-                    : i18n.t('From the last sign-in').toString()
+                      ? i18n.t('From SCIM and the last sign-in').toString()
+                      : i18n.t('From the last sign-in').toString()
                 }
               >
                 <Chip>
@@ -458,16 +470,19 @@ class Users extends Component<Props, State> {
                   onClick={() => this.onChangeStatus(record)}
                 />
               </Permission>
-              <Permission request={{ resource: `user:${record.name}`, action: 'delete' }} project={''}>
-                <RowAction
-                  icon={<AiOutlineDelete />}
-                  label="Delete"
-                  danger
-                  onClick={() => {
-                    this.onDelete(record);
-                  }}
-                />
-              </Permission>
+              {/* The install makes its accounts again at its next start. */}
+              <If condition={!record.installed}>
+                <Permission request={{ resource: `user:${record.name}`, action: 'delete' }} project={''}>
+                  <RowAction
+                    icon={<AiOutlineDelete />}
+                    label="Delete"
+                    danger
+                    onClick={() => {
+                      this.onDelete(record);
+                    }}
+                  />
+                </Permission>
+              </If>
             </Fragment>
           );
         },

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -31,6 +32,8 @@ import (
 	"github.com/emicklei/go-restful/v3"
 	"github.com/go-openapi/spec"
 	"github.com/julienschmidt/httprouter"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/leaderelection"
@@ -66,6 +69,7 @@ import (
 	"github.com/kubevela/velaux/pkg/server/utils/container"
 	"github.com/kubevela/velaux/pkg/server/utils/filters"
 	"github.com/kubevela/velaux/pkg/server/utils/ratelimit"
+	"github.com/kubevela/velaux/pkg/server/utils/servingtls"
 )
 
 const (
@@ -102,9 +106,11 @@ type restServer struct {
 	dataStore     datastore.DataStore
 	PluginService service.PluginService `inject:""`
 	KubeClient    client.Client         `inject:"kubeClient"`
-	KubeConfig    *rest.Config          `inject:"kubeConfig"`
-	RBACService   service.RBACService   `inject:""`
-	UserService   service.UserService   `inject:""`
+	// ServerKubeClient acts as VelaUX's own ServiceAccount, for the serving Secret.
+	ServerKubeClient client.Client       `inject:"serverKubeClient"`
+	KubeConfig       *rest.Config        `inject:"kubeConfig"`
+	RBACService      service.RBACService `inject:""`
+	UserService      service.UserService `inject:""`
 	// ServiceKeyService checks the keys machines call VelaUX with.
 	ServiceKeyService service.ServiceKeyService `inject:""`
 	// TokenIntegrationService signs machines in with their providers' tokens.
@@ -121,6 +127,8 @@ type restServer struct {
 	ReleaseWatchService service.ReleaseWatchService `inject:""`
 	// hubForwarder sends /hubs/<hub>/... to that hub, in portal mode.
 	hubForwarder http.Handler
+	// listening is closed once every listener is open.
+	listening chan struct{}
 }
 
 // New create api server with config data
@@ -129,6 +137,7 @@ func New(cfg config.Config) (a APIServer) {
 		webContainer:  restful.NewContainer(),
 		beanContainer: container.NewContainer(),
 		cfg:           cfg,
+		listening:     make(chan struct{}),
 	}
 	return s
 }
@@ -267,6 +276,9 @@ func (s *restServer) Run(ctx context.Context, errChan chan error) error {
 	if err := service.InitData(ctx); err != nil {
 		return fmt.Errorf("fail to init database %w", err)
 	}
+	if s.cfg.TokenIntegrationsConfigMap != "" {
+		go s.keepInstalledIntegrations(ctx)
+	}
 	if s.cfg.Join.PortalURL != "" {
 		go s.joinPortal(ctx)
 	}
@@ -288,18 +300,42 @@ func (s *restServer) Run(ctx context.Context, errChan chan error) error {
 // while the portal cannot be reached, and stopping once the portal answers.
 func (s *restServer) joinPortal(ctx context.Context) {
 	j := s.cfg.Join
-	cfg := service.JoinConfig{
-		PortalURL: j.PortalURL, Token: os.Getenv(config.JoinTokenEnv), Name: j.Name, Alias: j.Alias,
-		URL: j.URL, Labels: j.Labels, CABundle: j.CABundle, AllowedFrom: j.AllowedFrom,
+	src := joinSource{cfg: j, getenv: os.Getenv, readFile: os.ReadFile, readSecret: func(name, key string) (string, error) {
+		sec := &corev1.Secret{}
+		if err := s.ServerKubeClient.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: name}, sec); err != nil {
+			if apierrors.IsNotFound(err) {
+				return "", nil
+			}
+			return "", fmt.Errorf("read the Secret %s: %w", name, err)
+		}
+		return string(sec.Data[key]), nil
+	}}
+	// The portal calls the hub back as it joins.
+	select {
+	case <-ctx.Done():
+		return
+	case <-s.listening:
 	}
 	wait := 10 * time.Second
 	for {
-		err := s.PortalTrustService.JoinPortal(ctx, cfg)
+		cfg, err := src.attempt()
+		if err == nil {
+			// A hub serving its own certificate gives the portal its CA, unless
+			// the operator gave one.
+			if j.CABundle == "" && s.cfg.TLSSecret != "" {
+				ca, caErr := servingtls.CAOf(ctx, s.ServerKubeClient, types.DefaultKubeVelaNS, s.cfg.TLSSecret)
+				if caErr != nil {
+					klog.Warningf("read this hub's CA for the portal: %s", caErr.Error())
+				}
+				cfg.CABundle = ca
+			}
+			err = s.PortalTrustService.JoinPortal(ctx, cfg)
+		}
 		var refused *service.JoinRefusedError
 		switch {
 		case err == nil:
 			return
-		case errors.As(err, &refused):
+		case errors.As(err, &refused) && !src.retriesRefusals():
 			klog.Errorf("not joining the portal at %s: %s", j.PortalURL, err.Error())
 			return
 		}
@@ -309,10 +345,14 @@ func (s *restServer) joinPortal(ctx context.Context) {
 			return
 		case <-time.After(wait):
 		}
-		if wait < 5*time.Minute {
-			wait *= 2
-		}
+		wait = nextJoinWait(wait)
 	}
+}
+
+// nextJoinWait doubles the wait between join attempts up to a minute, so a hub
+// installed before its portal joins soon after the portal starts.
+func nextJoinWait(wait time.Duration) time.Duration {
+	return min(wait*2, time.Minute)
 }
 
 // runPortal serves a portal: its own data and routes, with no KubeVela
@@ -321,6 +361,9 @@ func (s *restServer) runPortal(ctx context.Context) error {
 	s.hubForwarder = api.NewHubForwarder(s.HubService, s.PortalIdentityService)
 	go s.HubService.RunHealthChecks(ctx, 30*time.Second)
 	go s.AllHubsService.RunRefresh(ctx, time.Second)
+	if s.cfg.LocalHub != "" {
+		go s.keepLocalHubToken(ctx)
+	}
 	lock, err := s.releaseWatchLock()
 	if err != nil {
 		return err
@@ -330,6 +373,9 @@ func (s *restServer) runPortal(ctx context.Context) error {
 	})
 	if err := service.InitData(ctx); err != nil {
 		return fmt.Errorf("fail to init database %w", err)
+	}
+	if s.cfg.TokenIntegrationsConfigMap != "" {
+		go s.keepInstalledIntegrations(ctx)
 	}
 	s.RegisterAPIRoute()
 	return s.startHTTP(ctx)
@@ -642,5 +688,93 @@ func (s *restServer) startHTTP(ctx context.Context) error {
 	// Start HTTP apiserver
 	klog.Infof("HTTP APIs are being served on: %s, ctx: %s", s.cfg.BindAddr, ctx)
 	server := &http.Server{Addr: s.cfg.BindAddr, Handler: s, ReadHeaderTimeout: 2 * time.Second}
-	return server.ListenAndServe()
+	if s.cfg.TLSSecret == "" {
+		return s.serve(ctx, server)
+	}
+	src, err := servingtls.NewSource(ctx, s.ServerKubeClient, types.DefaultKubeVelaNS, s.cfg.TLSSecret, s.cfg.TLSHosts)
+	if err != nil {
+		return err
+	}
+	go src.Run(ctx, time.Hour, func(err error) { klog.Errorf("refresh the serving certificate: %s", err.Error()) })
+	secure := &http.Server{Addr: s.cfg.TLSBindAddr, Handler: s, ReadHeaderTimeout: 2 * time.Second, TLSConfig: servingtls.ServerConfig(src)}
+	klog.Infof("HTTPS APIs are being served on: %s, from the Secret %s/%s", s.cfg.TLSBindAddr, types.DefaultKubeVelaNS, s.cfg.TLSSecret)
+	return s.serve(ctx, server, secure)
+}
+
+// serve opens a listener for each server, closes s.listening once all are
+// open, and serves until one stops or ctx ends. A server with a TLSConfig
+// serves TLS. When ctx ends, requests under way are answered before it
+// returns, within shutdownGrace: a join the portal has used the token for
+// must reach the hub.
+func (s *restServer) serve(ctx context.Context, servers ...*http.Server) error {
+	listeners := make([]net.Listener, 0, len(servers))
+	for _, srv := range servers {
+		l, err := (&net.ListenConfig{}).Listen(ctx, "tcp", srv.Addr)
+		if err != nil {
+			for _, open := range listeners {
+				_ = open.Close()
+			}
+			return err
+		}
+		listeners = append(listeners, l)
+	}
+	close(s.listening)
+	errs := make(chan error, len(servers))
+	for i, srv := range servers {
+		go func() {
+			if srv.TLSConfig != nil {
+				errs <- srv.ServeTLS(listeners[i], "", "")
+				return
+			}
+			errs <- srv.Serve(listeners[i])
+		}()
+	}
+	select {
+	case err := <-errs:
+		return err
+	case <-ctx.Done():
+	}
+	stop, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+	var err error
+	for _, srv := range servers {
+		err = errors.Join(err, srv.Shutdown(stop))
+	}
+	return err
+}
+
+// shutdownGrace is how long requests under way have to finish once the
+// server is stopping, inside the pod's default 30s termination grace.
+const shutdownGrace = 20 * time.Second
+
+// firstOf is the first value that is set.
+func firstOf(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// keepLocalHubToken keeps a join token for the hub on this cluster whenever
+// it is not joined, including after the portal removes it.
+func (s *restServer) keepLocalHubToken(ctx context.Context) {
+	local := service.LocalHub{Hubs: s.HubService, Client: s.ServerKubeClient, Namespace: types.DefaultKubeVelaNS, Secret: s.cfg.LocalHubTokenSecret, Hub: s.cfg.LocalHub, URL: s.cfg.LocalHubURL}
+	wasJoined := false
+	for {
+		joined, err := local.Keep(ctx)
+		if err != nil {
+			klog.Warningf("keeping the join token of the local hub %s: %s", s.cfg.LocalHub, err.Error())
+		}
+		if joined && !wasJoined {
+			klog.Infof("the local hub %s has joined", s.cfg.LocalHub)
+		}
+		wasJoined = joined
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Minute):
+		}
+	}
 }

@@ -272,9 +272,16 @@ const TokenIntegrations = () => {
           title={<Translation>Name</Translation>}
           dataIndex="name"
           cell={(v: string, i: number, r: TokenIntegration) => (
-            <a className={r.name === selected ? 'ti-name on' : 'ti-name'} onClick={() => setSelected(r.name)}>
-              {r.alias || v}
-            </a>
+            <div>
+              <a className={r.name === selected ? 'ti-name on' : 'ti-name'} onClick={() => setSelected(r.name)}>
+                {r.alias || v}
+              </a>
+              {r.installed && (
+                <div className="ti-muted">
+                  <Translation>Set by the install</Translation>
+                </div>
+              )}
+            </div>
           )}
         />
         <Table.Column
@@ -319,18 +326,28 @@ const TokenIntegrations = () => {
         <Table.Column
           title={<Translation>Actions</Translation>}
           dataIndex="name"
-          cell={(v: string, i: number, r: TokenIntegration) => (
-            <Permission request={{ resource: `tokenIntegration:${r.name}`, action: 'update' }} project={''}>
-              <RowAction icon={<AiOutlineEdit />} label="Edit" onClick={() => setEditing({ isNew: false, value: r })} />
-              <RowAction
-                icon={<AiOutlineStop />}
-                label={r.disabled ? 'Enable' : 'Disable'}
-                danger={!r.disabled}
-                onClick={() => save({ ...r, disabled: !r.disabled })}
-              />
-              <RowAction icon={<AiOutlineDelete />} label="Delete" danger onClick={() => remove(r)} />
-            </Permission>
-          )}
+          cell={(v: string, i: number, r: TokenIntegration) =>
+            r.installed ? (
+              <span className="ti-muted" title="Change it in the install's tokenIntegrations">
+                <Translation>Changed only by the install</Translation>
+              </span>
+            ) : (
+              <Permission request={{ resource: `tokenIntegration:${r.name}`, action: 'update' }} project={''}>
+                <RowAction
+                  icon={<AiOutlineEdit />}
+                  label="Edit"
+                  onClick={() => setEditing({ isNew: false, value: r })}
+                />
+                <RowAction
+                  icon={<AiOutlineStop />}
+                  label={r.disabled ? 'Enable' : 'Disable'}
+                  danger={!r.disabled}
+                  onClick={() => save({ ...r, disabled: !r.disabled })}
+                />
+                <RowAction icon={<AiOutlineDelete />} label="Delete" danger onClick={() => remove(r)} />
+              </Permission>
+            )
+          }
         />
       </Table>
 
@@ -341,11 +358,17 @@ const TokenIntegrations = () => {
             <span className="ti-muted">
               <code>{current.issuer}</code> audience {current.audience}
             </span>
-            <Permission request={{ resource: `tokenIntegration:${current.name}`, action: 'update' }} project={''}>
-              <Button type="primary" onClick={() => setRule({ index: -1, rule: blankRule(current.type) })}>
-                <Translation>New Rule</Translation>
-              </Button>
-            </Permission>
+            {current.installed ? (
+              <span className="ti-muted">
+                <Translation>Set by the install: change it in the install's tokenIntegrations.</Translation>
+              </span>
+            ) : (
+              <Permission request={{ resource: `tokenIntegration:${current.name}`, action: 'update' }} project={''}>
+                <Button type="primary" onClick={() => setRule({ index: -1, rule: blankRule(current.type) })}>
+                  <Translation>New Rule</Translation>
+                </Button>
+              </Permission>
+            )}
           </div>
           <div className="ti-cols">
             <div className="ti-rules">
@@ -371,26 +394,32 @@ const TokenIntegrations = () => {
                 />
                 <Table.Column
                   title={<Translation>Actions</Translation>}
-                  cell={(v: unknown, i: number, r: TokenRule) => (
-                    <Permission
-                      request={{ resource: `tokenIntegration:${current.name}`, action: 'update' }}
-                      project={''}
-                    >
-                      {i > 0 && (
-                        <RowAction icon={<AiOutlineArrowUp />} label="Move up" onClick={() => move(i, i - 1)} />
-                      )}
-                      {i < rules.length - 1 && (
-                        <RowAction icon={<AiOutlineArrowDown />} label="Move down" onClick={() => move(i, i + 1)} />
-                      )}
-                      <RowAction icon={<AiOutlineEdit />} label="Edit" onClick={() => setRule({ index: i, rule: r })} />
-                      <RowAction
-                        icon={<AiOutlineDelete />}
-                        label="Delete"
-                        danger
-                        onClick={() => saveRules(rules.filter((_, j) => j !== i))}
-                      />
-                    </Permission>
-                  )}
+                  cell={(v: unknown, i: number, r: TokenRule) =>
+                    current.installed ? null : (
+                      <Permission
+                        request={{ resource: `tokenIntegration:${current.name}`, action: 'update' }}
+                        project={''}
+                      >
+                        {i > 0 && (
+                          <RowAction icon={<AiOutlineArrowUp />} label="Move up" onClick={() => move(i, i - 1)} />
+                        )}
+                        {i < rules.length - 1 && (
+                          <RowAction icon={<AiOutlineArrowDown />} label="Move down" onClick={() => move(i, i + 1)} />
+                        )}
+                        <RowAction
+                          icon={<AiOutlineEdit />}
+                          label="Edit"
+                          onClick={() => setRule({ index: i, rule: r })}
+                        />
+                        <RowAction
+                          icon={<AiOutlineDelete />}
+                          label="Delete"
+                          danger
+                          onClick={() => saveRules(rules.filter((_, j) => j !== i))}
+                        />
+                      </Permission>
+                    )
+                  }
                 />
               </Table>
               <div className="ti-muted ti-note">

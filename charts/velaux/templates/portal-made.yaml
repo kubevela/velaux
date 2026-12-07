@@ -1,0 +1,52 @@
+{{- if include "velaux.portal" . }}
+{{- $names := list (include "velaux.dexConfigSecret" .) }}
+{{- if include "velaux.serveTLS" . }}{{ $names = append $names (include "velaux.tlsSecret" .) }}{{ end }}
+{{- if .Values.localHub }}{{ $names = append $names (include "velaux.localHubTokenSecret" .) }}{{ end }}
+{{- range $names }}
+{{- $found := lookup "v1" "Secret" "vela-system" . }}
+{{- if or (not $found) (eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" $found) $.Release.Name) }}
+---
+# Made empty, for the portal to fill: it may not create Secrets in
+# vela-system. No data, so an upgrade never resets what it wrote; one made
+# before the install is used as it is.
+apiVersion: v1
+kind: Secret
+type: Opaque
+metadata:
+  name: {{ . }}
+  namespace: vela-system
+  labels:
+    {{- include "velaux.labels" $ | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+{{- end }}
+{{- end }}
+{{- $branding := include "velaux.brandingConfigMap" . }}
+{{- $found := lookup "v1" "ConfigMap" "vela-system" $branding }}
+{{- if or (not $found) (eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" $found) $.Release.Name) }}
+---
+# Its branding, for the portal to fill on the first save.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $branding }}
+  namespace: vela-system
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+{{- end }}
+{{- $found = lookup "coordination.k8s.io/v1" "Lease" "vela-system" "apiserver-lock-release-watches" }}
+{{- if or (not $found) (eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" $found) $.Release.Name) }}
+---
+# The lease picking the replica that polls release watches, unheld until a
+# replica takes it.
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: apiserver-lock-release-watches
+  namespace: vela-system
+  labels:
+    {{- include "velaux.labels" . | nindent 4 }}
+{{- end }}
+{{- end }}

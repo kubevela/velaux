@@ -68,6 +68,14 @@ type HubService interface {
 	TrustForHubs(ctx context.Context) (*apisv1.PortalTrust, error)
 	// CreateJoinToken makes a token one hub may join the portal with.
 	CreateJoinToken(ctx context.Context, creator string) (*apisv1.CreateJoinTokenResponse, error)
+	// CreateJoinTokenFor makes a token only the hub name at url may join with.
+	CreateJoinTokenFor(ctx context.Context, creator, name, url string) (*apisv1.CreateJoinTokenResponse, error)
+	// RevokeJoinToken makes a join token unusable; one already used or
+	// unknown is no error.
+	RevokeJoinToken(ctx context.Context, token string) error
+	// JoinTokenUnused is whether token is one a hub could still join with
+	// before it expires: made here and not yet used or revoked.
+	JoinTokenUnused(ctx context.Context, token string) (bool, error)
 	// JoinHub adds the hub a join token is presented for.
 	JoinHub(ctx context.Context, req apisv1.JoinHubRequest) (*apisv1.PortalTrust, error)
 	UpdateHub(ctx context.Context, name string, req apisv1.UpdateHubRequest) (*apisv1.HubBase, error)
@@ -501,7 +509,7 @@ func (h *hubServiceImpl) TrustForHubs(ctx context.Context) (*apisv1.PortalTrust,
 		return trust, nil
 	}
 	var secret corev1.Secret
-	err = h.KubeClient.Get(utils.AsVelaUXAdmin(ctx), client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: dexConfigName}, &secret)
+	err = h.KubeClient.Get(utils.AsVelaUXAdmin(ctx), client.ObjectKey{Namespace: velatypes.DefaultKubeVelaNS, Name: DexConfigSecret}, &secret)
 	switch {
 	case apierrors.IsNotFound(err):
 		return trust, nil

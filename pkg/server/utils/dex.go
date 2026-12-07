@@ -26,11 +26,16 @@ import (
 	"github.com/oam-dev/kubevela/apis/types"
 )
 
-// GetDexConnectors returns the dex connectors for Dex connector controller
+// GetDexConnectors returns the dex connectors in vela-system.
 func GetDexConnectors(ctx context.Context, k8sClient client.Client) ([]map[string]interface{}, error) {
+	return GetDexConnectorsIn(ctx, k8sClient, types.DefaultKubeVelaNS)
+}
+
+// GetDexConnectorsIn returns the dex connectors in ns.
+func GetDexConnectorsIn(ctx context.Context, k8sClient client.Client, ns string) ([]map[string]interface{}, error) {
 	ctx = AsVelaUXAdmin(ctx)
 	secrets := &v1.SecretList{}
-	if err := k8sClient.List(ctx, secrets, client.InNamespace(types.DefaultKubeVelaNS),
+	if err := k8sClient.List(ctx, secrets, client.InNamespace(ns),
 		client.MatchingLabels{types.LabelConfigType: types.DexConnector}); err != nil {
 		return nil, err
 	}

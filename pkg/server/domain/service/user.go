@@ -94,7 +94,7 @@ func (u *userServiceImpl) Init(ctx context.Context) error {
 		return nil
 	}
 	users, err := u.Store.List(ctx, &model.User{}, nil)
-	if err != nil || len(users) > 0 {
+	if err != nil || people(users) > 0 {
 		return err
 	}
 	req, err := u.readInitAdminSecret(ctx)
@@ -130,6 +130,20 @@ func (u *userServiceImpl) readInitAdminSecret(ctx context.Context) (apisv1.InitA
 	return req, nil
 }
 
+// people counts the users who could be the first admin: not service
+// accounts, made by the install or a portal before any person, and not those
+// a hub made with no roles when they came through its portal until they are
+// given one.
+func people(users []datastore.Entity) int {
+	n := 0
+	for _, e := range users {
+		if u := e.(*model.User); !u.Service && (!u.ViaPortal || len(u.UserRoles) > 0) {
+			n++
+		}
+	}
+	return n
+}
+
 // AdminConfigured check if admin user is initialized
 func (u *userServiceImpl) AdminConfigured(ctx context.Context) (apisv1.AdminConfiguredResponse, error) {
 	users, err := u.Store.List(ctx, &model.User{}, nil)
@@ -139,7 +153,7 @@ func (u *userServiceImpl) AdminConfigured(ctx context.Context) (apisv1.AdminConf
 	// With an init admin Secret or an SSO install, the first admin only ever
 	// comes from the Secret or the identity provider.
 	ssoInstall := u.login == LoginDex || u.login == LoginSSOOnly
-	if len(users) == 0 && u.initAdminSecret == "" && !ssoInstall {
+	if people(users) == 0 && u.initAdminSecret == "" && !ssoInstall {
 		return apisv1.AdminConfiguredResponse{Configured: false}, nil
 	}
 	return apisv1.AdminConfiguredResponse{Configured: true}, nil
@@ -389,6 +403,9 @@ func (u *userServiceImpl) DeleteUser(ctx context.Context, username string) error
 	user, err := u.GetUser(ctx, username)
 	if err != nil {
 		return err
+	}
+	if user.Installed && !user.RetiredByInstall {
+		return bcode.ErrUserInstalled
 	}
 	if err := u.keepAnAdmin(ctx, user); err != nil {
 		return err
@@ -718,6 +735,7 @@ func convertUserBase(user *model.User) *apisv1.UserBase {
 		Disabled:      user.Disabled,
 		Service:       user.Service,
 		FromPortal:    user.FromPortal,
+		Installed:     user.Installed && !user.RetiredByInstall,
 		SignIn:        user.SignIn,
 		Provisioned:   user.Provisioned,
 		SignInGroups:  user.SignInGroups,

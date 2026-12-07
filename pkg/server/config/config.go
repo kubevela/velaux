@@ -34,6 +34,22 @@ import (
 type Config struct {
 	// api server bind address
 	BindAddr string
+	// TLSSecret is the Secret in vela-system VelaUX also serves https from,
+	// on TLSBindAddr; empty serves plain http only.
+	TLSSecret string
+	// TLSBindAddr is where https is served beside BindAddr's http.
+	TLSBindAddr string
+	// TLSHosts are the names VelaUX is reached by, which a certificate it
+	// makes is issued for.
+	TLSHosts []string
+	// LocalHub is the name a hub on a portal's own cluster joins as, and
+	// LocalHubTokenSecret the Secret in vela-system the portal keeps its join
+	// token in until it has joined.
+	LocalHub            string
+	LocalHubTokenSecret string
+	// LocalHubURL is the address the local hub joins with, the only one its
+	// token is good for.
+	LocalHubURL string
 	// TrustedProxies are the networks of the proxies in front of VelaUX, whose
 	// X-Forwarded-For names the caller.
 	TrustedProxies []string
@@ -53,6 +69,9 @@ type Config struct {
 	// RBACConfigMap is the ConfigMap in vela-system holding the group mappings
 	// and the platform roles groups grant.
 	RBACConfigMap string
+	// PlatformRolesConfigMap is the ConfigMap in vela-system the install keeps
+	// the platform roles groups grant in; empty reads them from RBACConfigMap.
+	PlatformRolesConfigMap string
 	// CustomisationConfigMap is the ConfigMap in vela-system holding how this
 	// VelaUX is branded.
 	CustomisationConfigMap string
@@ -89,6 +108,11 @@ type Config struct {
 	PluginConfig PluginConfig
 
 	DexServerURL string
+	// TokenIntegrationsConfigMap is the ConfigMap in vela-system listing the
+	// token integrations the install declares; empty declares none.
+	TokenIntegrationsConfigMap string
+	// DexConfigSecret is the Secret in vela-system holding Dex's config.
+	DexConfigSecret string
 
 	// ExitOnLostLeader will exit the process if this server lost the leader election, set this to true for debugging
 	ExitOnLostLeader bool
@@ -123,18 +147,32 @@ type Config struct {
 // JoinConfig is how a hub adds itself to a portal. The token is read from
 // the VELAUX_PORTAL_JOIN_TOKEN environment variable, kept out of the command line.
 type JoinConfig struct {
-	PortalURL   string
-	Token       string
-	Name        string
-	Alias       string
-	URL         string
-	Labels      map[string]string
-	CABundle    string
-	AllowedFrom []string
+	PortalURL string
+	Token     string
+	Name      string
+	Alias     string
+	URL       string
+	Labels    map[string]string
+	CABundle  string
+	// PortalCABundle is the CA the portal's certificate is checked against.
+	PortalCABundle string
+	// TokenFile and PortalCAFile are reread at each attempt, for Secrets
+	// mounted before the portal writes them.
+	TokenFile    string
+	PortalCAFile string
+	// TokenSecret and PortalCASecret name Secrets in vela-system read at each
+	// attempt, missing until the portal on this cluster is installed.
+	TokenSecret    string
+	PortalCASecret string
+	AllowedFrom    []string
 }
 
 // JoinTokenEnv holds the join token a hub joins its portal with.
 const JoinTokenEnv = "VELAUX_PORTAL_JOIN_TOKEN"
+
+// PortalCABundleEnv holds the portal's CA when --portal-ca-bundle is unset,
+// so it can come from a Secret.
+const PortalCABundleEnv = "VELAUX_PORTAL_CA_BUNDLE"
 
 // OptionalBool is a boolean flag that knows whether it was given.
 type OptionalBool struct {
@@ -188,6 +226,7 @@ const (
 func NewConfig() *Config {
 	return &Config{
 		BindAddr:               "0.0.0.0:8000",
+		TLSBindAddr:            "0.0.0.0:8443",
 		MetricPath:             "/metrics",
 		ServiceKeyLifetime:     90 * 24 * time.Hour,
 		HubKeyRenewAt:          67,
@@ -222,6 +261,8 @@ func NewConfig() *Config {
 			CustomPluginPath: []string{"plugins"},
 		},
 		DexServerURL:     "http://dex.vela-system:5556",
+		DexConfigSecret:  "dex-config",
+		LocalHubURL:      "https://velaux-server.vela-system.svc:8443",
 		ExitOnLostLeader: true,
 	}
 }
@@ -251,6 +292,9 @@ func (s *Config) Validate() []error {
 	if s.Mode != ModeHub && s.Mode != ModePortal {
 		errs = append(errs, fmt.Errorf("unknown mode %q: use %s or %s", s.Mode, ModeHub, ModePortal))
 	}
+	if (s.LocalHub == "") != (s.LocalHubTokenSecret == "") || (s.LocalHub != "" && s.Mode != ModePortal) {
+		errs = append(errs, fmt.Errorf("--local-hub and --local-hub-token-secret go together, on a portal"))
+	}
 	if s.Join.PortalURL != "" && (s.Mode == ModePortal || s.Join.Name == "" || s.Join.URL == "") {
 		errs = append(errs, fmt.Errorf("--portal-url needs --hub-name and --hub-url, and a hub to join it"))
 	}
@@ -278,12 +322,19 @@ func (s *Config) Validate() []error {
 // AddFlags adds flags to the specified FlagSet
 func (s *Config) AddFlags(fs *pflag.FlagSet, c *Config) {
 	fs.StringVar(&s.BindAddr, "bind-addr", c.BindAddr, "The bind address used to serve the http APIs.")
+	fs.StringVar(&s.TLSSecret, "tls-secret", c.TLSSecret, "A Secret in vela-system to also serve https from, on --tls-bind-addr: its tls.crt and tls.key, or, when it does not exist, a CA and a certificate for --tls-hosts that VelaUX makes and renews there. Unset serves plain http only.")
+	fs.StringVar(&s.TLSBindAddr, "tls-bind-addr", c.TLSBindAddr, "The bind address https is served on, with --tls-secret, beside --bind-addr's http.")
+	fs.StringVar(&s.LocalHub, "local-hub", c.LocalHub, "In portal mode, the name a hub on this cluster joins as; the portal keeps a join token for it in --local-hub-token-secret until it has joined.")
+	fs.StringVar(&s.LocalHubURL, "local-hub-url", c.LocalHubURL, "In portal mode, the address the local hub joins with; its join token is good for no other.")
+	fs.StringVar(&s.LocalHubTokenSecret, "local-hub-token-secret", c.LocalHubTokenSecret, "In portal mode, the Secret in vela-system the local hub's join token is kept in, under the key token.")
+	fs.StringSliceVar(&s.TLSHosts, "tls-hosts", c.TLSHosts, "The names VelaUX is reached by, such as velaux-server.vela-system.svc, for the certificate --tls-secret makes.")
 	fs.StringSliceVar(&s.TrustedProxies, "trusted-proxies", c.TrustedProxies, "Networks (CIDRs) of the proxies in front of VelaUX, whose X-Forwarded-For names the caller a service key's networks are checked against.")
 	fs.DurationVar(&s.ServiceKeyLifetime, "service-key-lifetime", c.ServiceKeyLifetime, "The longest a service key made on this VelaUX lives, and how long one lives unless asked for less.")
 	fs.IntVar(&s.HubKeyRenewAt, "hub-key-renew-at", c.HubKeyRenewAt, "In portal mode, how far through its life, in percent, each hub's key is replaced.")
 	fs.StringSliceVar(&s.PortalAllowedConnectors, "portal-allowed-connectors", c.PortalAllowedConnectors, "On a hub, the portal's sign-in connectors (such as okta-eu, or local for the portal's own password users) whose users this hub takes through the portal, applied at every start. Unset leaves it to the hub's settings.")
 	fs.StringSliceVar(&s.PortalRequiredGroups, "portal-required-groups", c.PortalRequiredGroups, "On a hub, the login provider groups, one of which a person signed in through the portal must be in for this hub to take them, applied at every start. Unset leaves it to the hub's settings.")
-	fs.StringVar(&s.RBACConfigMap, "rbac-configmap", c.RBACConfigMap, "The ConfigMap in vela-system holding the group mappings and the platform roles groups grant. Give each VelaUX on a cluster its own.")
+	fs.StringVar(&s.RBACConfigMap, "rbac-configmap", c.RBACConfigMap, "The ConfigMap in vela-system holding the group mappings, and the platform roles groups grant unless --platform-roles-configmap is set. Give each VelaUX on a cluster its own.")
+	fs.StringVar(&s.PlatformRolesConfigMap, "platform-roles-configmap", c.PlatformRolesConfigMap, "The ConfigMap in vela-system the install keeps the platform roles groups grant in, under the key platformRoles.")
 	fs.StringVar(&s.CustomisationConfigMap, "customisation-configmap", c.CustomisationConfigMap, "The ConfigMap in vela-system holding how this VelaUX is branded. Give each VelaUX on a cluster its own.")
 	fs.StringVar(&s.MetricPath, "metrics-path", c.MetricPath, "The path to expose the metrics.")
 	fs.StringVar(&s.InitAdminSecret, "init-admin-secret", c.InitAdminSecret, "A Secret, as namespace/name with the keys username, password and email, to make the first admin from at start-up. Set, the first visitor cannot set up the admin.")
@@ -310,7 +361,9 @@ func (s *Config) AddFlags(fs *pflag.FlagSet, c *Config) {
 	fs.Float64Var(&s.RateLimits.SourceSignInsPerMinute, "rate-limit-source-sign-ins", c.RateLimits.SourceSignInsPerMinute, "the sign-in tries a minute from one address, for any name, counted by each replica on its own; 0 is no limit.")
 	fs.IntVar(&s.RateLimits.SourceSignInBurst, "rate-limit-source-sign-in-burst", c.RateLimits.SourceSignInBurst, "the sign-in tries from one address at once, for any name.")
 	fs.StringVar(&s.WorkflowVersion, "workflow-version", c.WorkflowVersion, "the version of workflow to meet controller requirement.")
-	fs.StringVar(&s.DexServerURL, "dex-server", c.DexServerURL, "the URL of the dex server.")
+	fs.StringVar(&s.DexServerURL, "dex-server", c.DexServerURL, "The address of Dex's Service, which VelaUX proxies /dex to.")
+	fs.StringVar(&s.TokenIntegrationsConfigMap, "token-integrations-configmap", c.TokenIntegrationsConfigMap, "The ConfigMap in vela-system whose integrations key lists the token integrations the install declares, applied at start and every 5 minutes; they can be changed only there.")
+	fs.StringVar(&s.DexConfigSecret, "dex-config-secret", c.DexConfigSecret, "The Secret in vela-system VelaUX writes Dex's config to, and Dex reads it from.")
 	fs.StringArrayVar(&s.PluginConfig.CustomPluginPath, "plugin-path", c.PluginConfig.CustomPluginPath, "the path of the plugin directory")
 	fs.BoolVar(&s.ExitOnLostLeader, "exit-on-lost-leader", c.ExitOnLostLeader, "exit the process if this server lost the leader election")
 	fs.StringVar(&s.Mode, "mode", c.Mode, "what this VelaUX serves: hub (one KubeVela control plane) or portal (many hubs)")
@@ -320,6 +373,11 @@ func (s *Config) AddFlags(fs *pflag.FlagSet, c *Config) {
 	fs.StringVar(&s.Join.URL, "hub-url", c.Join.URL, "Where the portal reaches this hub's VelaUX: https, with no path.")
 	fs.StringToStringVar(&s.Join.Labels, "hub-labels", c.Join.Labels, "This hub's labels in the portal it joins, as key=value pairs.")
 	fs.StringVar(&s.Join.CABundle, "hub-ca-bundle", c.Join.CABundle, "The CA bundle the portal checks this hub's certificate against, if it is not one the portal trusts.")
+	fs.StringVar(&s.Join.PortalCABundle, "portal-ca-bundle", c.Join.PortalCABundle, "The CA bundle this hub checks the portal's certificate against when joining it, if it is not one the system trusts; unset reads $"+PortalCABundleEnv+".")
+	fs.StringVar(&s.Join.TokenFile, "portal-join-token-file", c.Join.TokenFile, "A file holding the join token, reread at each attempt, such as a Secret the portal writes; it is used over $"+JoinTokenEnv+", and a refused join is tried again with whatever it holds next.")
+	fs.StringVar(&s.Join.TokenSecret, "portal-join-token-secret", c.Join.TokenSecret, "A Secret in vela-system whose token key holds the join token, read at each attempt, such as the one the portal on this cluster writes; it is used over the file and $"+JoinTokenEnv+".")
+	fs.StringVar(&s.Join.PortalCASecret, "portal-ca-secret", c.Join.PortalCASecret, "A Secret in vela-system whose ca.crt the portal's certificate is checked against, read at each attempt, such as the portal's serving Secret on this cluster.")
+	fs.StringVar(&s.Join.PortalCAFile, "portal-ca-bundle-file", c.Join.PortalCAFile, "A file holding the CA bundle the portal's certificate is checked against, reread at each attempt, such as the ca.crt of the portal's serving Secret.")
 	fs.StringSliceVar(&s.Join.AllowedFrom, "hub-key-allowed-from", c.Join.AllowedFrom, "The networks (CIDRs) the key made for the portal may be used from.")
 	fs.BoolVar(&s.EnableCelExpressions, "enable-cel-expressions", c.EnableCelExpressions, "offer $( ) expression editing in forms; set it to match the controller's EnableCelExpressions feature gate")
 	profiling.AddFlags(fs)

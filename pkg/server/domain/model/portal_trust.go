@@ -56,9 +56,13 @@ type PortalTrust struct {
 	// RequiredGroups are the groups, one of which a person the portal signs
 	// in must be in for the hub to take them; empty is anyone.
 	RequiredGroups []string `json:"requiredGroups,omitempty" gorm:"serializer:json"`
-	// JoinedPortal is the portal this hub joined with a join token, so it
-	// joins once.
+	// JoinedPortal is the portal this hub joined with a join token, and
+	// JoinedWith that token's hash: it joins again only with another token.
 	JoinedPortal string `json:"joinedPortal,omitempty"`
+	JoinedWith   string `json:"joinedWith,omitempty"`
+	// JoinedKey is the service key this hub made for the portal at that join,
+	// dropped at the next.
+	JoinedKey string `json:"joinedKey,omitempty"`
 }
 
 // JobIssuer is a CI provider whose job tokens a hub accepts through its portal.
@@ -88,6 +92,10 @@ type JoinToken struct {
 	// HubLabels are labels a hub joining with it must carry: those of the
 	// key that minted it.
 	HubLabels []string `json:"hubLabels,omitempty" gorm:"serializer:json"`
+	// Hub and URL, when set, are the only name and address a hub may join
+	// with it.
+	Hub string `json:"hub,omitempty"`
+	URL string `json:"url,omitempty"`
 }
 
 // TableName return custom table name

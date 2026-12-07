@@ -45,4 +45,6 @@ var (
 	ErrServiceAccountSignIn = NewBcode(400, 14013, "a service account never signs in, so it has no password or email; use a service access key")
 	// ErrLastAdmin is disabling, deleting or demoting the only admin who can still sign in.
 	ErrLastAdmin = NewBcode(400, 14020, "this is the only admin who can sign in; make another admin first")
+	// ErrUserInstalled is deleting a service account the install declares, which it makes again.
+	ErrUserInstalled = NewBcode(400, 14021, "the service account is set by VelaUX's install; to remove it, drop it from the install's tokenIntegrations")
 )

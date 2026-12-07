@@ -78,6 +78,11 @@ e2e-server-test:
 	go test -v -coverpkg=./... -coverprofile=/tmp/e2e_apiserver_test.out ./e2e-test
 	@$(OK) tests pass
 
+# The chart against the velaux and velaux-portal addons, from a kubevela/catalog checkout.
+VELAUX_ADDONS_DIR ?= ../catalog/addons
+test-chart-parity:
+	VELAUX_ADDONS_DIR=$(abspath $(VELAUX_ADDONS_DIR)) go test ./pkg/chart/ -run TestTheChartInstallsWhatTheAddonsDo -count=1 -v
+
 # NOTE:: use this for local testing if on Mac because of gomonkey package issues
 unit-test-server-local:
 	go test -gcflags=all=-l -coverprofile=coverage.txt $(shell go list ./pkg/... ./cmd/...)

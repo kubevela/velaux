@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/kubevela/pkg/util/profiling"
 
@@ -108,13 +109,15 @@ func Run(s *options.ServerRunOptions) error {
 	// Force set to false, this is useful for the dry-run API.
 	color.NoColor = false
 
-	errChan := make(chan error)
+	errChan := make(chan error, 1)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	go profiling.StartProfilingServer(errChan)
 
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		if err := run(ctx, s, errChan); err != nil {
 			errChan <- fmt.Errorf("failed to run apiserver: %w", err)
 		}
@@ -125,6 +128,12 @@ func Run(s *options.ServerRunOptions) error {
 	select {
 	case <-term:
 		klog.Infof("Received SIGTERM, exiting gracefully...")
+		// Requests under way are answered before the server returns.
+		cancel()
+		select {
+		case <-stopped:
+		case <-time.After(25 * time.Second):
+		}
 	case err := <-errChan:
 		klog.Errorf("Received an error: %s, exiting gracefully...", err.Error())
 		return err
