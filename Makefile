@@ -73,9 +73,19 @@ enable-addon-no-replicas:
 enable-addon:
 	vela addon enable ./addon
 
+E2E_SERVER_TEST_BIN ?= $(CURDIR)/bin/e2e-server.test
+
 .PHONY: e2e-server-test
-e2e-server-test:
-	go test -v -coverpkg=./... -coverprofile=/tmp/e2e_apiserver_test.out ./e2e-test
+e2e-server-test: e2e-server-test-build e2e-server-test-run
+
+# e2e-server-test-build compiles the e2e suite on its own, so CI can build it while the clusters start.
+.PHONY: e2e-server-test-build
+e2e-server-test-build:
+	go test -c -coverpkg=./... -o $(E2E_SERVER_TEST_BIN) ./e2e-test
+
+.PHONY: e2e-server-test-run
+e2e-server-test-run:
+	cd e2e-test && $(E2E_SERVER_TEST_BIN) -test.v -test.coverprofile=/tmp/e2e_apiserver_test.out
 	@$(OK) tests pass
 
 # NOTE:: use this for local testing if on Mac because of gomonkey package issues

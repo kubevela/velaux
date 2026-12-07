@@ -149,6 +149,11 @@ jobs:
           key: go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}
           restore-keys: go-${{ runner.os }}-e2e-
 
+      # Compiles while the image builds and the clusters start; "Wait for the e2e test build" collects it.
+      - name: Start the e2e test build
+        run: |
+          nohup bash -c 'make e2e-server-test-build > /tmp/e2e-build.log 2>&1; echo $? > /tmp/e2e-build.rc' > /dev/null 2>&1 &
+
       - name: Build docker image
         id: docker_build
         uses: docker/build-push-action@1a162644f9a7e87d8f4b053101d1d9a712edc18c
@@ -203,13 +208,19 @@ jobs:
           make load-image
           make enable-addon-no-replicas
           
+      - name: Wait for the e2e test build
+        run: |
+          for _ in $(seq 1 120); do [ -f /tmp/e2e-build.rc ] && break; sleep 10; done
+          cat /tmp/e2e-build.log
+          [ "$(cat /tmp/e2e-build.rc 2>/dev/null)" = 0 ]
+
       - name: Run server e2e test
         run: |
           export ALIYUN_ACCESS_KEY_ID=${{ secrets.ALIYUN_ACCESS_KEY_ID }}
           export ALIYUN_ACCESS_KEY_SECRET=${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
           export GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}
           docker run --rm -v `pwd`/e2e-plugins:/plugins oamdev/velaux:latest cp -r -a /app/velaux/plugins/ /plugins/
-          make e2e-server-test
+          make e2e-server-test-run
 
       - name: Test addon enable
         run: |
