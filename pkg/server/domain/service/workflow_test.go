@@ -608,9 +608,10 @@ var _ = Describe("Test workflow service functions", Ordered, func() {
 
 	It("Test deleting workflow", func() {
 		By("Test deleting the workflow from the mongo")
+		// A database of its own: the datastore suites drop "kubevela" in their BeforeSuite, in parallel with this one.
 		mongodbDriver, err := mongodb.New(context.TODO(), datastore.Config{
 			URL:      "mongodb://localhost:27017",
-			Database: "kubevela",
+			Database: fmt.Sprintf("velaux-workflow-test-%d", time.Now().UnixNano()),
 		})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(mongodbDriver).ToNot(BeNil())

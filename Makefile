@@ -73,9 +73,19 @@ enable-addon-no-replicas:
 enable-addon:
 	vela addon enable ./addon
 
+E2E_SERVER_TEST_BIN ?= $(CURDIR)/bin/e2e-server.test
+
 .PHONY: e2e-server-test
-e2e-server-test:
-	go test -v -coverpkg=./... -coverprofile=/tmp/e2e_apiserver_test.out ./e2e-test
+e2e-server-test: e2e-server-test-build e2e-server-test-run
+
+# e2e-server-test-build compiles the e2e suite on its own, so CI can build it while the clusters start.
+.PHONY: e2e-server-test-build
+e2e-server-test-build:
+	go test -c -coverpkg=./... -o $(E2E_SERVER_TEST_BIN) ./e2e-test
+
+.PHONY: e2e-server-test-run
+e2e-server-test-run:
+	cd e2e-test && $(E2E_SERVER_TEST_BIN) -test.v -test.timeout=10m -test.coverprofile=/tmp/e2e_apiserver_test.out
 	@$(OK) tests pass
 
 # The chart against the velaux and velaux-portal addons, from a kubevela/catalog checkout.
@@ -89,17 +99,7 @@ unit-test-server-local:
 
 unit-test-server-ci:
 	@$(INFO) Running server unit tests
-	# Run non-service packages with go test in parallel for speed
-	go test -gcflags=all=-l -coverprofile=coverage-other.txt $$(go list ./pkg/... ./cmd/... | grep -v pkg/server/domain/service)
-	
-	# Run the service package using ginkgo with serial execution
-	$$(go env GOPATH)/bin/ginkgo -v --procs=1 --focus="serial" --coverprofile=coverage-service.txt ./pkg/server/domain/service
-	
-	# Merge coverage files
-	echo "mode: set" > coverage.txt
-	tail -n +2 coverage-other.txt >> coverage.txt || true
-	tail -n +2 coverage-service.txt >> coverage.txt || true
-	rm -f coverage-other.txt coverage-service.txt
+	go test -gcflags=all=-l -coverprofile=coverage.txt $$(go list ./pkg/... ./cmd/...)
 	@$(OK) Server unit tests completed
 # Test database management
 .PHONY: test-db-up

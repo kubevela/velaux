@@ -6,7 +6,8 @@ WORKDIR /app/velaux
 ADD . .
 ENV VERSION=${VERSION}
 RUN apk add --no-cache git
-RUN yarn install && yarn build && yarn packages:plugins
+# The e2e suite serves only the plugins, so the main UI bundle is not built.
+RUN yarn install && yarn build-packages && yarn packages:plugins
 
 # Build the manager binary
 FROM --platform=${BUILDPLATFORM:-linux/amd64} golang:1.27.1-alpine as server-builder
@@ -33,7 +34,7 @@ RUN GO111MODULE=on CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -a -ldflags "-s -w -X github.com/oam-dev/kubevela/version.VelaVersion=${VERSION:-undefined} -X github.com/oam-dev/kubevela/version.GitRevision=${GITVERSION:-undefined}" \
     -o apiserver-${TARGETARCH} cmd/server/main.go
 
-FROM ${BASE_IMAGE:-alpine@sha256:e2e16842c9b54d985bf1ef9242a313f36b856181f188de21313820e177002501}
+FROM ${BASE_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
 # This is required by daemon connecting with cri
 RUN apk add --no-cache ca-certificates bash expat
 
@@ -42,7 +43,6 @@ WORKDIR /app/velaux
 ARG TARGETARCH
 ENV PATH=$PATH:/app/velaux
 COPY --from=server-builder /workspace/apiserver-${TARGETARCH} /app/velaux/server
-COPY --from=ui-builder /app/velaux/public /app/velaux/public
 COPY --from=ui-builder /app/velaux/plugins/app-demo/dist /app/velaux/plugins/app-demo
 COPY --from=ui-builder /app/velaux/plugins/node-dashboard/dist /app/velaux/plugins/node-dashboard
 
