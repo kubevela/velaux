@@ -8,7 +8,7 @@ import { MdOutlineHelpCenter } from 'react-icons/md';
 
 import { getDexConfig } from '../../api/authentication';
 import { getProjectList, getProjectRoles } from '../../api/project';
-import { updateSystemInfo } from '../../api/system_config';
+import { setPasswordSignIn, updateSystemInfo } from '../../api/system_config';
 import { Translation } from '../../components/Translation';
 import i18n from '../../i18n';
 import type { Project, ProjectRoleBase, DexConfig, SystemInfo, LoginUserInfo } from '@velaux/data';
@@ -18,6 +18,9 @@ import { CustomSelect } from '../../components/CustomSelect';
 import { If } from '../../components/If';
 import Item from '../../components/Item';
 import CustomisationCard from './components/Customisation';
+import { ExperimentalCard } from './components/Experimental';
+import { ScimCard } from './components/Scim';
+import { isPortalRoot, whenServerMode } from '../../utils/hubBase';
 import { SettingsSection } from './components/SettingsSection';
 import { ListTitle } from '../../components/ListTitle';
 import './index.less';
@@ -71,7 +74,11 @@ class PlatformSetting extends React.Component<Props, State> {
 
   componentDidMount() {
     this.loadSystemInfo();
-    this.listProjects();
+    whenServerMode().then(() => {
+      if (!isPortalRoot()) {
+        this.listProjects();
+      }
+    });
     this.onGetDexConfig();
   }
 
@@ -238,6 +245,69 @@ class PlatformSetting extends React.Component<Props, State> {
     }
   };
 
+  onPasswordSignIn = (allowed: boolean) => {
+    if (allowed) {
+      this.setPasswordSignIn(true, false);
+      return;
+    }
+    const dialog = Dialog.show({
+      title: i18n.t('Switch off password sign-in').toString(),
+      content: (
+        <div style={{ maxWidth: '480px' }}>
+          <p>
+            <Translation>
+              Only SSO sign-ins will work, for admins too. Dex stops offering its password login.
+            </Translation>
+          </p>
+          <p>
+            <Translation>
+              Anyone signed in with a password now can be signed out at once, or left until their session runs out,
+              within 24 hours.
+            </Translation>
+          </p>
+        </div>
+      ),
+      footer: (
+        <div className="flexright" style={{ gap: '8px' }}>
+          <Button onClick={() => dialog.hide()}>
+            <Translation>Cancel</Translation>
+          </Button>
+          <Button
+            onClick={() => {
+              dialog.hide();
+              this.setPasswordSignIn(false, false);
+            }}
+          >
+            <Translation>Leave sessions to run out</Translation>
+          </Button>
+          <Button
+            type="primary"
+            warning
+            onClick={() => {
+              dialog.hide();
+              this.setPasswordSignIn(false, true);
+            }}
+          >
+            <Translation>End password sessions now</Translation>
+          </Button>
+        </div>
+      ),
+    });
+  };
+
+  setPasswordSignIn = (allowed: boolean, endSessions: boolean) => {
+    setPasswordSignIn({ allowed, endSessions })
+      .then((res) => {
+        if (res) {
+          Message.success(allowed ? i18n.t('Password sign-in is allowed') : i18n.t('Password sign-in is switched off'));
+          this.loadSystemInfo();
+        }
+      })
+      .catch((err) => {
+        Message.error(err?.Message);
+      });
+  };
+
   generateDexAddress = () => {
     if (!this.state.dexConfig) {
       return;
@@ -326,9 +396,17 @@ class PlatformSetting extends React.Component<Props, State> {
         <Form field={this.field} labelCol={{ fixedSpan: 8 }} wrapperCol={{ span: 16 }}>
           <SettingsSection title={<Translation>User authentication configuration</Translation>} actions={saveButton}>
             <Row wrap={true}>
+              <If condition={systemInfo.loginSetByInstall}>
+                <Col span={24}>
+                  <Message type="notice" style={{ marginBottom: '16px' }}>
+                    {i18n.t('How users sign in is set by the install. Change it in the install values.').toString()}
+                  </Message>
+                </Col>
+              </If>
               <Col span={24}>
                 <Form.Item required={true} label={i18n.t('User login mode').toString()}>
                   <Radio.Group
+                    disabled={systemInfo.loginSetByInstall}
                     {...this.field.init('loginType', {
                       rules: [{ required: true }],
                     })}
@@ -347,6 +425,26 @@ class PlatformSetting extends React.Component<Props, State> {
                   </a>
                 </If>
               </Col>
+              <If condition={systemInfo.loginType == 'dex'}>
+                <Col span={24}>
+                  <Form.Item
+                    label={i18n.t('Password sign-in').toString()}
+                    help={i18n
+                      .t(
+                        'Off, users sign in only through SSO, and Dex holds no passwords. It can be switched off once an admin has signed in through SSO.'
+                      )
+                      .toString()}
+                  >
+                    <Switch
+                      id="password-sign-in"
+                      size="medium"
+                      disabled={systemInfo.loginSetByInstall}
+                      checked={!systemInfo.ssoOnly}
+                      onChange={(checked: boolean) => this.onPasswordSignIn(checked)}
+                    />
+                  </Form.Item>
+                </Col>
+              </If>
               <Col span={24}>
                 <Form.Item
                   required={true}
@@ -354,6 +452,7 @@ class PlatformSetting extends React.Component<Props, State> {
                   help={i18n.t('There will auto get the domain for access the VelaUX').toString()}
                 >
                   <Input
+                    disabled={systemInfo.loginSetByInstall}
                     {...this.field.init('velaAddress', {
                       initValue: this.getIssuerDefaultValue(),
                       rules: [{ required: true }],
@@ -361,51 +460,56 @@ class PlatformSetting extends React.Component<Props, State> {
                   />
                 </Form.Item>
               </Col>
-              <Col span={24}>
-                <Form.Item label={i18n.t('Setting the default projects for the dex login user').toString()}>
-                  {defaultProjectItems.map((item) => {
-                    return (
-                      <Row id={item.id} key={item.id}>
-                        <Col span={8} style={{ padding: '0 4px' }}>
-                          <Form.Item labelAlign="inset" required={true} label={i18n.t('Project').toString()}>
-                            <Select
-                              locale={locale().Select}
-                              {...this.field.init(`${item.id}-name`, {
-                                rules: [{ required: true }],
-                                initValue: item.name,
-                              })}
-                              dataSource={this.generateProjectOptions()}
-                            />
-                          </Form.Item>
-                        </Col>
-                        <Col span={12} style={{ padding: '0 4px' }}>
-                          <Form.Item labelAlign="inset" required={true} label={i18n.t('Roles').toString()}>
-                            <CustomSelect
-                              locale={locale().Select}
-                              {...this.field.init(`${item.id}-roles`, {
-                                rules: [{ required: true }],
-                                initValue: item.roles,
-                              })}
-                              dataSource={this.generateProjectRoleOptions()}
-                              mode="multiple"
-                            />
-                          </Form.Item>
-                        </Col>
-                        <Col span={4} style={{ padding: '0 4px' }}>
-                          <Button onClick={() => this.onRemoveItem(item.id)}>
-                            <AiOutlineDelete />
-                          </Button>
-                        </Col>
-                      </Row>
-                    );
-                  })}
-                  <Button onClick={this.onAddItem}>
-                    <AiOutlinePlus /> <Translation>Add</Translation>
-                  </Button>
-                </Form.Item>
-              </Col>
+              {/* A portal has no projects to give dex users. */}
+              {!isPortalRoot(systemInfo.mode) && (
+                <Col span={24}>
+                  <Form.Item label={i18n.t('Setting the default projects for the dex login user').toString()}>
+                    {defaultProjectItems.map((item) => {
+                      return (
+                        <Row id={item.id} key={item.id}>
+                          <Col span={8} style={{ padding: '0 4px' }}>
+                            <Form.Item labelAlign="inset" required={true} label={i18n.t('Project').toString()}>
+                              <Select
+                                locale={locale().Select}
+                                {...this.field.init(`${item.id}-name`, {
+                                  rules: [{ required: true }],
+                                  initValue: item.name,
+                                })}
+                                dataSource={this.generateProjectOptions()}
+                              />
+                            </Form.Item>
+                          </Col>
+                          <Col span={12} style={{ padding: '0 4px' }}>
+                            <Form.Item labelAlign="inset" required={true} label={i18n.t('Roles').toString()}>
+                              <CustomSelect
+                                locale={locale().Select}
+                                {...this.field.init(`${item.id}-roles`, {
+                                  rules: [{ required: true }],
+                                  initValue: item.roles,
+                                })}
+                                dataSource={this.generateProjectRoleOptions()}
+                                mode="multiple"
+                              />
+                            </Form.Item>
+                          </Col>
+                          <Col span={4} style={{ padding: '0 4px' }}>
+                            <Button onClick={() => this.onRemoveItem(item.id)}>
+                              <AiOutlineDelete />
+                            </Button>
+                          </Col>
+                        </Row>
+                      );
+                    })}
+                    <Button onClick={this.onAddItem}>
+                      <AiOutlinePlus /> <Translation>Add</Translation>
+                    </Button>
+                  </Form.Item>
+                </Col>
+              )}
             </Row>
           </SettingsSection>
+
+          <ScimCard />
 
           <SettingsSection
             title={
@@ -437,6 +541,7 @@ class PlatformSetting extends React.Component<Props, State> {
             />
           </SettingsSection>
         </Form>
+        {isPortalRoot(systemInfo.mode) && systemInfo.platformID && <ExperimentalCard systemInfo={systemInfo} />}
         <CustomisationCard />
       </div>
     );

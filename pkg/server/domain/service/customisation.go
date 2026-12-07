@@ -36,7 +36,8 @@ import (
 )
 
 // CustomisationConfigMapName is the ConfigMap in vela-system holding how this
-// VelaUX is branded: its logo and the words it uses for its concepts.
+// VelaUX is branded, its logo and the words it uses for its concepts, unless
+// the server is given another.
 const CustomisationConfigMapName = "velaux-configuration"
 
 const (
@@ -74,23 +75,34 @@ type CustomisationService interface {
 
 type customisationServiceImpl struct {
 	KubeClient client.Client `inject:"kubeClient"`
+	// ConfigMapName is the ConfigMap in vela-system this server's branding is
+	// kept in; empty is CustomisationConfigMapName.
+	ConfigMapName string
 }
 
-// NewCustomisationService is the branding kept in the velaux-configuration ConfigMap.
-func NewCustomisationService() CustomisationService {
-	return &customisationServiceImpl{}
+// NewCustomisationService is the branding kept in the ConfigMap named.
+func NewCustomisationService(configMapName string) CustomisationService {
+	return &customisationServiceImpl{ConfigMapName: configMapName}
+}
+
+func (s *customisationServiceImpl) name() string {
+	if s.ConfigMapName == "" {
+		return CustomisationConfigMapName
+	}
+	return s.ConfigMapName
 }
 
 // Get reads the customisation; without the ConfigMap, nothing is customised.
 func (s *customisationServiceImpl) Get(ctx context.Context) (*apisv1.Customisation, error) {
 	cm := &corev1.ConfigMap{}
-	if err := s.KubeClient.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: CustomisationConfigMapName}, cm); err != nil {
+	if err := s.KubeClient.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: s.name()}, cm); err != nil {
 		if apierrors.IsNotFound(err) {
-			return &apisv1.Customisation{}, nil
+			return &apisv1.Customisation{ConfigMap: s.name()}, nil
 		}
 		return nil, err
 	}
 	c := &apisv1.Customisation{
+		ConfigMap:       s.name(),
 		ResourceVersion: cm.ResourceVersion,
 		// Only the exact "true" the card writes shows what is coming.
 		ShowComingSoon: cm.Data[customisationComingSoonKey] == "true",
@@ -112,7 +124,7 @@ func (s *customisationServiceImpl) Get(ctx context.Context) (*apisv1.Customisati
 		value := cm.Data[f.key]
 		if value != "" && !f.valid(value) {
 			klog.Warningf("customisation %s ignored: %q", f.key, value)
-			c.Warnings = append(c.Warnings, fmt.Sprintf("the %s in the %s ConfigMap is ignored: it is not %s", f.key, CustomisationConfigMapName, f.want))
+			c.Warnings = append(c.Warnings, fmt.Sprintf("the %s in the %s ConfigMap is ignored: it is not %s", f.key, s.name(), f.want))
 			continue
 		}
 		*f.field = value
@@ -122,7 +134,7 @@ func (s *customisationServiceImpl) Get(ctx context.Context) (*apisv1.Customisati
 		if err := json.Unmarshal([]byte(raw), &c.Terminology); err != nil {
 			klog.Warningf("customisation terminology ignored: %v", err)
 			c.Terminology = nil
-			c.TerminologyError = fmt.Sprintf("the terminology in the %s ConfigMap could not be read: %v", CustomisationConfigMapName, err)
+			c.TerminologyError = fmt.Sprintf("the terminology in the %s ConfigMap could not be read: %v", s.name(), err)
 		}
 	}
 	return c, nil
@@ -157,13 +169,13 @@ func (s *customisationServiceImpl) Update(ctx context.Context, c apisv1.Customis
 		data[customisationTerminologyKey] = string(raw)
 	}
 	cm := &corev1.ConfigMap{}
-	err := s.KubeClient.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: CustomisationConfigMapName}, cm)
+	err := s.KubeClient.Get(ctx, client.ObjectKey{Namespace: types.DefaultKubeVelaNS, Name: s.name()}, cm)
 	switch {
 	case c.ResourceVersion != "" && (apierrors.IsNotFound(err) || err == nil && cm.ResourceVersion != c.ResourceVersion):
 		return nil, bcode.ErrCustomisationChanged
 	case apierrors.IsNotFound(err):
 		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{Name: CustomisationConfigMapName, Namespace: types.DefaultKubeVelaNS},
+			ObjectMeta: metav1.ObjectMeta{Name: s.name(), Namespace: types.DefaultKubeVelaNS},
 			Data:       data,
 		}
 		err = s.KubeClient.Create(ctx, cm)
@@ -186,6 +198,7 @@ func (s *customisationServiceImpl) Update(ctx context.Context, c apisv1.Customis
 		return nil, err
 	}
 	c.ResourceVersion = cm.ResourceVersion
+	c.ConfigMap = s.name()
 	return &c, nil
 }
 

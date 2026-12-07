@@ -51,6 +51,7 @@ import (
 	"github.com/kubevela/velaux/pkg/server/domain/model"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	apiutils "github.com/kubevela/velaux/pkg/server/utils"
 )
 
 // readsComponents reports whether expressions on a surface may read
@@ -77,7 +78,7 @@ func (e *expressionServiceImpl) componentRoot(ctx context.Context, app *model.Ap
 		Description: "The application's other components, read once healthy; the reader waits for them"}
 	names, declared, crs := e.componentNames(ctx, app)
 	live := e.liveOutputs(ctx, crs)
-	schemas := outputSchemaReader{cli: e.KubeClient}
+	schemas := outputSchemaReader{cli: e.ServerKubeClient}
 	for _, name := range names {
 		if name == editing {
 			continue
@@ -356,6 +357,7 @@ func (r *outputSchemaReader) configMap(ctx context.Context, kind, name string) m
 	if r.cli == nil || name == "" {
 		return nil
 	}
+	name = definitionName(name)
 	key := kind + "/" + name
 	if data, ok := r.data[key]; ok {
 		return data
@@ -537,7 +539,7 @@ func (e *expressionServiceImpl) componentIssues(ctx context.Context, app *model.
 		if err != nil || target.Cluster == "" || target.Cluster == velamulticluster.ClusterLocalName || e.KubeClient == nil {
 			continue
 		}
-		if _, err := velamulticluster.GetVirtualCluster(velamulticluster.ContextInLocalCluster(ctx), e.KubeClient, target.Cluster); err != nil && velamulticluster.IsClusterNotExists(err) {
+		if _, err := velamulticluster.GetVirtualCluster(velamulticluster.ContextInLocalCluster(apiutils.AsVelaUXAdmin(ctx)), e.KubeClient, target.Cluster); err != nil && velamulticluster.IsClusterNotExists(err) {
 			issue(fmt.Sprintf("component %q reads %s, but no cluster %q is registered", reader.Name, r, target.Cluster))
 		}
 	}

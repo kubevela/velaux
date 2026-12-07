@@ -28,6 +28,7 @@ import (
 
 // GetDexConnectors returns the dex connectors for Dex connector controller
 func GetDexConnectors(ctx context.Context, k8sClient client.Client) ([]map[string]interface{}, error) {
+	ctx = AsVelaUXAdmin(ctx)
 	secrets := &v1.SecretList{}
 	if err := k8sClient.List(ctx, secrets, client.InNamespace(types.DefaultKubeVelaNS),
 		client.MatchingLabels{types.LabelConfigType: types.DexConnector}); err != nil {

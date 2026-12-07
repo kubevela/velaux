@@ -99,6 +99,7 @@ func ConvertComponentModelToBase(componentModel *model.ApplicationComponent) *ap
 		Alias:         componentModel.Alias,
 		Description:   componentModel.Description,
 		Labels:        componentModel.Labels,
+		Type:          componentModel.Type,
 		ComponentType: componentModel.Type,
 		Icon:          componentModel.Icon,
 		DependsOn:     componentModel.DependsOn,

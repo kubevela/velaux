@@ -28,11 +28,13 @@ import (
 type systemInfo struct {
 	SystemInfoService service.SystemInfoService `inject:""`
 	RbacService       service.RBACService       `inject:""`
+	// Mode is what this VelaUX serves, hub or portal, for the UI to read.
+	Mode string
 }
 
 // NewSystemInfo return systemInfo
-func NewSystemInfo() Interface {
-	return &systemInfo{}
+func NewSystemInfo(mode string) Interface {
+	return &systemInfo{Mode: mode}
 }
 
 // Get return systemInfo
@@ -60,8 +62,53 @@ func (u systemInfo) GetWebServiceRoute() *restful.WebService {
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Writes(apis.SystemInfoResponse{}))
 
+	ws.Route(ws.PUT("/experimental_features/{feature}").To(u.setExperimentalFeature).
+		Doc("switch an experimental feature on or off").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Param(ws.PathParameter("feature", "the experimental feature, such as releases").DataType("string")).
+		Reads(apis.ExperimentalFeatureRequest{}).
+		Filter(u.RbacService.CheckPerm("systemSetting", "update")).
+		Returns(200, "OK", apis.SystemInfo{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Writes(apis.SystemInfo{}))
+
+	ws.Route(ws.PUT("/password_sign_in").To(u.setPasswordSignIn).
+		Doc("allow or stop password sign-in under SSO by dex").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Reads(apis.PasswordSignInRequest{}).
+		Filter(u.RbacService.CheckPerm("systemSetting", "update")).
+		Returns(200, "OK", apis.SystemInfo{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Writes(apis.SystemInfo{}))
+
 	ws.Filter(authCheckFilter)
 	return ws
+}
+
+func (u systemInfo) setExperimentalFeature(req *restful.Request, res *restful.Response) {
+	var body apis.ExperimentalFeatureRequest
+	if err := req.ReadEntity(&body); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	out, err := u.SystemInfoService.SetExperimentalFeature(req.Request.Context(), req.PathParameter("feature"), body.Enabled)
+	write(req, res, out, err)
+}
+
+func (u systemInfo) setPasswordSignIn(req *restful.Request, res *restful.Response) {
+	var body apis.PasswordSignInRequest
+	if err := req.ReadEntity(&body); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	info, err := u.SystemInfoService.SetPasswordSignIn(req.Request.Context(), body.Allowed, body.EndSessions)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(info); err != nil {
+		bcode.ReturnError(req, res, err)
+	}
 }
 
 func (u systemInfo) getSystemInfo(req *restful.Request, res *restful.Response) {
@@ -70,6 +117,7 @@ func (u systemInfo) getSystemInfo(req *restful.Request, res *restful.Response) {
 		bcode.ReturnError(req, res, err)
 		return
 	}
+	info.Mode = u.Mode
 	if err := res.WriteEntity(info); err != nil {
 		bcode.ReturnError(req, res, err)
 		return

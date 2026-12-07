@@ -14,7 +14,10 @@ export interface DefinitionBase {
   scope?: 'project' | 'global';
   // overridden: a global definition the project has one of its name for.
   overridden?: boolean;
+  // name is the definition object's; type is how an Application names it, its
+  // name or crate/line/name for a crate's.
   name: string;
+  type?: string;
   alias?: string;
   description?: string;
   icon?: string;
@@ -44,6 +47,12 @@ export interface DefinitionBase {
   abstract?: boolean;
   // extends names the definition this one is built on.
   extends?: string;
+  // deprecated marks a definition labelled deprecated, listed only on the
+  // Definitions pages.
+  deprecated?: boolean;
+  // currentLine marks the highest ranking stable line of a crate's definition
+  // installed in more than one line.
+  currentLine?: boolean;
 }
 
 export interface LabelSelectorRequirement {

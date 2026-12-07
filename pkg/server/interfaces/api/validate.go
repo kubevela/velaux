@@ -19,19 +19,18 @@ package api
 import (
 	"regexp"
 	"strings"
-	"unicode"
 
 	"github.com/go-playground/validator/v10"
+	k8svalidation "k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/kubevela/velaux/pkg/server/domain/service"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
+	"github.com/kubevela/velaux/pkg/server/utils"
 )
 
 var validate = validator.New()
 
 var (
-	nameRegexp  = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
-	emailRegexp = regexp.MustCompile(`^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,4}$`)
 	// versionRegexp is a definition version as a pinned type writes it after @:
 	// v2 for a numbered revision, v1.1.0 for a named one.
 	versionRegexp = regexp.MustCompile(`^v[0-9]+(\.[0-9]+)*$`)
@@ -85,20 +84,19 @@ func ValidatePayloadType(fl validator.FieldLevel) bool {
 // ValidateName custom check name field
 func ValidateName(fl validator.FieldLevel) bool {
 	value := fl.Field().String()
-	if len(value) > datastore.PrimaryKeyMaxLength || len(value) < 2 {
-		return false
-	}
-	return nameRegexp.MatchString(value)
+	return utils.IsValidName(value)
 }
 
 // ValidateType checks a definition type as an Application writes it: a
-// definition's name, optionally pinned to one of its versions as name@version.
+// definition's name, a Kubernetes object name, or a crate's crate/line/name,
+// either optionally pinned to one of its versions as @version.
 func ValidateType(fl validator.FieldLevel) bool {
 	value := fl.Field().String()
-	name, version, pinned := strings.Cut(value, "@")
-	if len(value) > datastore.PrimaryKeyMaxLength || len(name) < 2 || !nameRegexp.MatchString(name) {
+	t, ok := utils.ParseDefinitionType(value)
+	if !ok || len(k8svalidation.IsDNS1123Subdomain(t.Object)) > 0 {
 		return false
 	}
+	_, version, pinned := strings.Cut(value, "@")
 	return !pinned || versionRegexp.MatchString(version)
 }
 
@@ -120,33 +118,13 @@ func ValidateAlias(fl validator.FieldLevel) bool {
 // ValidateEmail custom check email field
 func ValidateEmail(fl validator.FieldLevel) bool {
 	value := fl.Field().String()
-	if value == "" {
-		return true
-	}
-	return emailRegexp.MatchString(value)
+	return value == "" || utils.IsValidEmail(value)
 }
 
 // ValidatePassword custom check password field
 func ValidatePassword(fl validator.FieldLevel) bool {
 	value := fl.Field().String()
-	if value == "" {
-		return true
-	}
-	if len(value) < 8 || len(value) > 16 {
-		return false
-	}
-	// go's regex doesn't support backtracking so check the password with a loop
-	letter := false
-	num := false
-	for _, c := range value {
-		switch {
-		case unicode.IsNumber(c):
-			num = true
-		case unicode.IsLetter(c):
-			letter = true
-		}
-	}
-	return letter && num
+	return value == "" || utils.IsValidPassword(value)
 }
 
 // ValidateWorkflowMode the sub step mode can be empty.

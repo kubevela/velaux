@@ -140,6 +140,16 @@ func (d *definition) GetWebServiceRoute() *restful.WebService {
 		Returns(200, "update successfully", schema.UISchema{}).
 		Writes(apis.DetailDefinitionResponse{}).Do(returns500))
 
+	ws.Route(ws.PUT("/{definitionName}").To(d.applyDefinition).
+		Doc("Apply a global definition's spec as a whole, creating the definition if there is none").
+		Filter(d.RbacService.CheckPerm("definition", "apply")).
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Param(ws.PathParameter("definitionName", "identifier of the definition").DataType("string").Required(true)).
+		Param(ws.QueryParameter("dryRun", "only say what would change").DataType("boolean")).
+		Reads(apis.ApplyDefinitionRequest{}).
+		Returns(200, "OK", apis.ApplyDefinitionResponse{}).
+		Writes(apis.ApplyDefinitionResponse{}).Do(returns500))
+
 	ws.Filter(authCheckFilter)
 	return ws
 }
@@ -252,6 +262,23 @@ func (d *definition) updateDefinitionStatus(req *restful.Request, res *restful.R
 		return
 	}
 	if err := res.WriteEntity(schema); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
+func (d *definition) applyDefinition(req *restful.Request, res *restful.Response) {
+	var applyReq apis.ApplyDefinitionRequest
+	if err := req.ReadEntity(&applyReq); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	out, err := d.DefinitionService.ApplyDefinition(req.Request.Context(), req.PathParameter("definitionName"), applyReq, req.QueryParameter("dryRun") == "true")
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(out); err != nil {
 		bcode.ReturnError(req, res, err)
 		return
 	}

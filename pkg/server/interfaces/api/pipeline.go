@@ -212,8 +212,6 @@ func initPipelineRoutes(ws *restful.WebService, n *project) {
 		Returns(200, "OK", apis.EmptyResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Writes(apis.EmptyResponse{}).Do(meta, projParam, pipelineParam, runParam))
-
-	ws.Filter(authCheckFilter)
 }
 
 // GetWebServiceRoute is the implementation of pipeline Interface

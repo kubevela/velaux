@@ -51,6 +51,7 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/infrastructure/clients"
 	apis "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	apiutils "github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
@@ -197,7 +198,7 @@ func (u *addonServiceImpl) StatusAddon(ctx context.Context, name string) (*apis.
 		return nil, bcode.ErrGetAddonApplication
 	}
 	var allClusters []apis.NameAlias
-	clusters, err := multicluster.ListVirtualClusters(ctx, u.KubeClient)
+	clusters, err := multicluster.ListVirtualClusters(apiutils.AsVelaUXAdmin(ctx), u.KubeClient)
 	if err != nil {
 		klog.Errorf("err while list all clusters: %v", err)
 	}
@@ -492,6 +493,7 @@ func (u *addonServiceImpl) ListEnabledAddon(ctx context.Context) ([]*apis.AddonB
 			response = append(response, &apis.AddonBaseStatus{
 				Name:      addonName,
 				Phase:     convertAppStateToAddonPhase(application.Status.Phase),
+				Version:   application.Labels[oam.LabelAddonVersion],
 				ManagedBy: addonManager(&application),
 			})
 		}

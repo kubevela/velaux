@@ -23,4 +23,13 @@ describe('component type groups', () => {
       ['Core', 'Custom', 'Cloud']
     );
   });
+
+  it("offers a crate's definition by its type", () => {
+    const groups = transComponentDefinitions([
+      { name: 'kserve-v1alpha1-inference-service', type: 'kserve/v1alpha1/inference-service' } as any,
+    ]);
+    assert.deepEqual(groups[0].children, [
+      { label: 'kserve/v1alpha1/inference-service', value: 'kserve/v1alpha1/inference-service' },
+    ]);
+  });
 });

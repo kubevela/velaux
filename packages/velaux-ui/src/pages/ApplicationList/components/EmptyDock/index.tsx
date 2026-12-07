@@ -10,6 +10,8 @@ type Props = {
   filtered?: boolean;
   // create is the new application button, shown only when nothing is filtered.
   create?: React.ReactNode;
+  // lead is said in place of the call to create, where there is nothing to create.
+  lead?: string;
 };
 
 // One wave is 40 units wide; the water runs a wave past each edge so it can drift by one.
@@ -289,7 +291,9 @@ export const EmptyDock = (props: Props) => {
     setPhase('gust');
     timer.current = window.setTimeout(settle, gustSeconds * 1000);
   };
-  const lead = props.filtered ? 'Nothing at the dock matches these filters.' : leads[phase];
+  const lead = props.filtered
+    ? 'Nothing at the dock matches these filters.'
+    : (!props.create && props.lead) || leads[phase];
   return (
     <div className={`empty-dock ${phaseClass[phase]}`}>
       <Dock />

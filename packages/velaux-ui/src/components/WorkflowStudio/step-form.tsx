@@ -17,6 +17,7 @@ import DrawerWithFooter from '../Drawer';
 import { If } from '../If';
 import { Translation } from '../Translation';
 import DefinitionPropertiesForm from '../DefinitionPropertiesForm';
+import { typeShortName } from '../../utils/definitionType';
 import { propertiesRule } from '../../utils/definitionPlugin';
 import type { ExpressionContext } from '../UISchema';
 
@@ -62,7 +63,7 @@ class StepForm extends Component<Props, State> {
     this.field = new Field(this, {
       onChange: (name: string, value: string) => {
         if (name == 'type') {
-          this.field.setValue('name', value);
+          this.field.setValue('name', typeShortName(value));
         }
       },
     });

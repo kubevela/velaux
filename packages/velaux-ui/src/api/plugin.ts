@@ -2,7 +2,7 @@ import { getDomain } from '../utils/common';
 
 import { managePlugin } from './productionLink';
 import { get, post } from './request';
-import { PluginEnableRequest, PluginInstallRequest } from "@velaux/data";
+import { PluginEnableRequest, PluginInstallRequest } from '@velaux/data';
 
 const baseURLOject = getDomain();
 const base = baseURLOject.MOCK || baseURLOject.APIBASE;

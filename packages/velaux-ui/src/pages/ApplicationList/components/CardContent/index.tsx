@@ -16,6 +16,8 @@ import {
 } from 'react-icons/ai';
 
 import type { ShowMode } from '../..';
+import type { HubRef } from '../../../../components/AllHubs';
+import { HubBadge } from '../../../../components/AllHubs';
 import { If } from '../../../../components/If';
 import Permission from '../../../../components/Permission';
 import { Translation } from '../../../../components/Translation';
@@ -36,6 +38,9 @@ type State = {
 
 type Props = {
   applications?: ApplicationBase[];
+  // hubOf lists applications from many hubs: each shows its hub, links to the
+  // hub's own page, and offers no edit or delete.
+  hubOf?: (app: ApplicationBase) => HubRef | undefined;
   userInfo?: LoginUserInfo;
   projectName?: string;
   editAppPlan: (item: ApplicationBase) => void;
@@ -155,17 +160,33 @@ class CardContent extends React.Component<Props, State> {
     }
   };
 
+  // appLink is an application's page: a route here, or a full page on its hub.
+  appLink = (app: ApplicationBase, label: React.ReactNode, className?: string) => {
+    const hub = this.props.hubOf?.(app);
+    if (hub) {
+      return (
+        <a className={className} href={`/hubs/${hub.name}/applications/${app.name}/config`} title={app.name}>
+          {label}
+        </a>
+      );
+    }
+    return (
+      <Link className={className} to={`/applications/${app.name}/config`} title={app.name}>
+        {label}
+      </Link>
+    );
+  };
+
   getColumns = () => {
-    return [
+    const { hubOf } = this.props;
+    const columns = [
       {
         key: 'name',
         title: <Translation>Name</Translation>,
         dataIndex: 'name',
         cell: (v: string, i: number, app: ApplicationBase) => (
           <span className="app-table-name">
-            <Link className="app-table-nowrap" to={`/applications/${v}/config`}>
-              {v}
-            </Link>
+            {this.appLink(app, v, 'app-table-nowrap')}
             {app.alias && app.alias !== v && (
               <span className="app-table-alias">
                 <Translation>alias</Translation>: {app.alias}
@@ -174,6 +195,16 @@ class CardContent extends React.Component<Props, State> {
           </span>
         ),
       },
+      ...(hubOf
+        ? [
+            {
+              key: 'hub',
+              title: <Translation>Hub</Translation>,
+              dataIndex: 'name',
+              cell: (v: string, i: number, app: ApplicationBase) => <HubBadge hub={hubOf(app)} />,
+            },
+          ]
+        : []),
       {
         key: 'health',
         title: <Translation>Health</Translation>,
@@ -198,13 +229,23 @@ class CardContent extends React.Component<Props, State> {
         key: 'envs',
         title: <Translation>Environments</Translation>,
         dataIndex: 'status',
-        cell: (v: ApplicationStatusSummary) => <EnvHealth status={v} />,
+        cell: (v: ApplicationStatusSummary, i: number, app: ApplicationBase) => (
+          <EnvHealth status={v} clusters={hubOf?.(app)?.envClusters} />
+        ),
       },
       {
         key: 'project',
         title: <Translation>Project</Translation>,
         dataIndex: 'project',
-        cell: (v: Project) => {
+        cell: (v: Project, i: number, app: ApplicationBase) => {
+          const hub = hubOf?.(app);
+          if (v && v.name && hub) {
+            return (
+              <a className="app-table-nowrap" href={`/hubs/${hub.name}/projects/${v.name}/summary`}>
+                {v.alias || v.name}
+              </a>
+            );
+          }
           if (v && v.name) {
             return (
               <Link className="app-table-nowrap" to={`/projects/${v.name}/summary`}>
@@ -287,11 +328,20 @@ class CardContent extends React.Component<Props, State> {
         },
       },
     ];
+    return hubOf ? columns.filter((c) => c.key !== 'operation') : columns;
   };
 
   render() {
-    const { applications, setVisible, showMode } = this.props;
+    const { applications, setVisible, showMode, hubOf } = this.props;
     const projectName = this.props.projectName || '?';
+    if ((!applications || applications.length === 0) && hubOf) {
+      return (
+        <EmptyDock
+          filtered={this.props.filtered}
+          lead="No hub has an application you can see. Each is made on its own hub."
+        />
+      );
+    }
     if (!applications || applications.length === 0) {
       return (
         <EmptyDock
@@ -333,28 +383,33 @@ class CardContent extends React.Component<Props, State> {
           const { name, alias, icon, description, updateTime, readOnly, labels, project, status } = item;
           const showLabels = visibleLabels(labels);
           const shownDescription = isDefaultDescription(description) ? '' : description;
+          const hub = hubOf?.(item);
           return (
-            <div className={`app-card tone-${healthOf(status)}`} key={name}>
+            <div className={`app-card tone-${healthOf(status)}`} key={hub ? `${hub.name}/${name}` : name}>
               <div className="app-card-head">
-                <Link to={`/applications/${name}/config`} className="app-card-icon">
-                  {icon && icon !== 'none' ? <img src={icon} /> : <AiOutlineAppstore />}
-                </Link>
+                {this.appLink(
+                  item,
+                  icon && icon !== 'none' ? <img src={icon} /> : <AiOutlineAppstore />,
+                  'app-card-icon'
+                )}
                 <div className="app-card-title">
-                  <Link to={`/applications/${name}/config`} title={name}>
-                    {alias || name}
-                  </Link>
+                  {this.appLink(item, alias || name)}
                   <span className="app-card-sub">
                     {alias && alias !== name ? <span>{name}</span> : null}
                     {project?.name && <span>{project.alias || project.name}</span>}
                   </span>
                 </div>
                 <HealthBadge status={status} />
-                <Dropdown trigger={<AiOutlineMore className="app-card-more" />} align="tr br">
-                  <Menu>
-                    {this.isEditPermission(item)}
-                    {this.isDeletePermission(item)}
-                  </Menu>
-                </Dropdown>
+                {hub ? (
+                  <HubBadge hub={hub} />
+                ) : (
+                  <Dropdown trigger={<AiOutlineMore className="app-card-more" />} align="tr br">
+                    <Menu>
+                      {this.isEditPermission(item)}
+                      {this.isDeletePermission(item)}
+                    </Menu>
+                  </Dropdown>
+                )}
               </div>
 
               {shownDescription && (
@@ -381,7 +436,7 @@ class CardContent extends React.Component<Props, State> {
               )}
 
               <div className="app-card-foot">
-                <EnvHealth status={status} />
+                <EnvHealth status={status} clusters={hub?.envClusters} />
                 <span className="app-card-meta">
                   <If condition={readOnly}>
                     <span className="app-card-readonly">

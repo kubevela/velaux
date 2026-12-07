@@ -1,0 +1,122 @@
+.all-hubs-definitions {
+  .definition-name {
+    color: #0f172a;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .definition-addon {
+    display: block;
+    margin-top: 2px;
+    color: #64748b;
+    font-size: 12px;
+    &::before {
+      content: 'addon ';
+    }
+  }
+}
+
+.definition-versions-panel {
+  margin: 0 16px 14px 0;
+  padding: 6px 4px 4px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.next-table .definition-versions,
+.definition-versions {
+  width: 100%;
+  border-collapse: collapse;
+  th {
+    padding: 6px 12px !important;
+    background: transparent !important;
+    border: none !important;
+    color: #64748b;
+    font-weight: 500;
+    font-size: 12px;
+    text-align: left;
+  }
+  td {
+    padding: 10px 12px !important;
+    vertical-align: middle;
+    background: transparent !important;
+    border: none !important;
+    border-top: 1px solid #e2e8f0 !important;
+  }
+  th:first-child,
+  td:first-child {
+    width: 160px;
+  }
+  th:nth-child(2),
+  td:nth-child(2) {
+    width: 45%;
+  }
+}
+
+.definition-version {
+  color: #0f172a;
+  font-weight: 600;
+  white-space: nowrap;
+  code {
+    margin-left: 8px;
+    color: #64748b;
+    font-weight: 400;
+    font-size: 12px;
+  }
+}
+
+.definition-version-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  &.v0 {
+    background: #16a34a;
+  }
+  &.v1 {
+    background: #ea580c;
+  }
+  &.v2 {
+    background: #7c3aed;
+  }
+  &.v3 {
+    background: #64748b;
+  }
+}
+
+.definition-missing-hubs {
+  color: #92400e;
+}
+
+.definition-hub-version {
+  margin-left: 4px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.definition-path {
+  margin: 2px 6px 2px 0;
+  padding: 1px 6px;
+  font-size: 12px;
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+
+.definition-missing .definition-version {
+  color: #92400e;
+}
+
+.definition-spec {
+  max-height: 60vh;
+  overflow: auto;
+  padding: 12px;
+  font-size: 12px;
+  background: #f6f8fa;
+  border-radius: 4px;
+}
+
+.definition-spec-hubs {
+  margin-bottom: 8px;
+  color: #5c6670;
+}

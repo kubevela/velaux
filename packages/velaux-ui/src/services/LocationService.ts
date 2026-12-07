@@ -1,6 +1,7 @@
 // This module was inspired by Grafana.
 
 import * as H from 'history';
+import { hubBase } from '../utils/hubBase';
 
 /**
  * Type to represent the value of a single query variable.
@@ -166,7 +167,7 @@ export class HistoryWrapper implements LocationService {
       history ||
       (process.env.NODE_ENV === 'test'
         ? H.createMemoryHistory({ initialEntries: ['/'] })
-        : H.createBrowserHistory({ basename: '/' }));
+        : H.createBrowserHistory({ basename: hubBase() || '/' }));
 
     this.partial = this.partial.bind(this);
     this.push = this.push.bind(this);

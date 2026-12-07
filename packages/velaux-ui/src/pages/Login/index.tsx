@@ -3,7 +3,7 @@ import classNames from 'classnames';
 import React, { Component } from 'react';
 import { AiOutlineExclamationCircle, AiOutlineQuestionCircle } from 'react-icons/ai';
 
-import { getDexConfig, getLoginType, isAdminConfigured, loginLocal } from '../../api/authentication';
+import { isAdminConfigured, loginLocal, signInDexConfig, signInLoginType } from '../../api/authentication';
 import { loadCustomisation } from '../../api/customisation';
 import logoMark from '../../assets/KubeVela-01.svg';
 import LogoWhite from '../../assets/kubevela-logo-white.png';
@@ -78,7 +78,7 @@ export default class LoginPage extends Component<Props, State> {
   }
 
   onGetLoginType = () => {
-    getLoginType()
+    signInLoginType()
       .then((res: any) => {
         if (res && res.loginType) {
           this.setState(
@@ -106,7 +106,7 @@ export default class LoginPage extends Component<Props, State> {
     });
   };
   ontDexConfig = () => {
-    getDexConfig()
+    signInDexConfig()
       .then((res) => {
         if (res) {
           this.setState(

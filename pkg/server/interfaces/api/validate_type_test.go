@@ -17,6 +17,7 @@ limitations under the License.
 package api
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,6 +38,23 @@ func TestValidatePinnedType(t *testing.T) {
 		"aws-s3@v1.0.0":  true,
 		"cpuscaler@v10":  true,
 		"webapp@v1.1.0-": false,
+		// Crate-backed definitions are stored as <crate>-<line>-<name>, past 31 characters.
+		"kserve-v1alpha1-inference-service":     true,
+		"kserve-v1alpha1-llm-inference-service": true,
+		"kagent-v1alpha1-remote-mcp-server@v2":  true,
+		"example.com-webapp":                    true,
+		strings.Repeat("a", 253):                true,
+		strings.Repeat("a", 254):                false,
+		strings.Repeat("a", 253) + "@v1":        true,
+		"kserve-v1alpha1-Inference-Service":     false,
+		"kserve-v1alpha1-inference-service-":    false,
+		// A crate's type is crate/line/name (KEP-2.20 Form 3); Form 2 is not taken.
+		"kserve/v1alpha1/inference-service":    true,
+		"kserve/v1alpha1/inference-service@v2": true,
+		"v1alpha1/inference-service":           false,
+		"kserve/latest/inference-service":      false,
+		"kserve/v1/Inference":                  false,
+		"a/kserve/v1alpha1/inference-service":  false,
 	} {
 		component := apisv1.CreateComponentRequest{Name: "web", ComponentType: typ}
 		assert.Equal(t, ok, validate.Struct(&component) == nil, "component %q", typ)

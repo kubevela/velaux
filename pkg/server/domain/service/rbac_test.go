@@ -28,6 +28,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/kubevela/velaux/pkg/plugin/router"
 	"github.com/kubevela/velaux/pkg/plugin/types"
@@ -169,6 +170,20 @@ var _ = Describe("Test rbac service", func() {
 
 		rbac.CheckPerm("component", "list")(restful.NewRequest(req), res, filter)
 		Expect(res.StatusCode()).Should(Equal(int(bcode.ErrForbidden.HTTPCode)))
+	})
+
+	It("A disabled user's token is refused", func() {
+		Expect(ds.Add(context.TODO(), &model.User{Name: "disabled-admin", UserRoles: []string{"admin"}, Disabled: true})).Should(Succeed())
+		rbac := rbacServiceImpl{Store: ds}
+		req := &http.Request{Header: http.Header{"Accept": []string{"application/json"}}, URL: &url.URL{}}
+		req = req.WithContext(context.WithValue(req.Context(), &apisv1.CtxKeyUser, "disabled-admin"))
+		res := restful.NewResponse(httptest.NewRecorder())
+		res.SetRequestAccepts("application/json")
+		pass := false
+		filter := &restful.FilterChain{Target: restful.RouteFunction(func(_ *restful.Request, _ *restful.Response) { pass = true })}
+		rbac.CheckPerm("role", "list")(restful.NewRequest(req), res, filter)
+		Expect(pass).Should(BeFalse())
+		Expect(res.StatusCode()).Should(Equal(int(bcode.ErrUserDisabled.HTTPCode)))
 	})
 
 	It("Test initDefaultRoleAndUsersForProject", func() {
@@ -457,4 +472,45 @@ func TestRegisterPluginResource(t *testing.T) {
 	})
 	_, err = checkResourcePath("plugin/cluster/pv")
 	assert.Equal(t, err, nil)
+}
+
+// detail covers its resource's read parts, but not a config's values.
+func TestDetailCoversReadPartsButNotProperties(t *testing.T) {
+	asking := func(actions ...string) *RequestResourceAction {
+		ra := &RequestResourceAction{}
+		ra.SetResourceWithName("project:{projectName}/application:{app1}", testPathParameter)
+		ra.SetActions(actions)
+		return ra
+	}
+	allow := func(actions ...string) *model.Permission {
+		return &model.Permission{Resources: []string{"project:projectName/application:*"}, Actions: actions}
+	}
+	deny := func(actions ...string) *model.Permission {
+		p := allow(actions...)
+		p.Effect = "Deny"
+		return p
+	}
+	for _, part := range []string{actionHealth, actionStatus, actionResources, actionSchema, actionSpec} {
+		assert.True(t, asking(part).Match([]*model.Permission{allow(actionDetail)}), "detail covers %s", part)
+		assert.True(t, asking(part).Match([]*model.Permission{allow(part)}), "%s is granted on its own", part)
+		assert.False(t, asking(actionDetail).Match([]*model.Permission{allow(part)}), "%s does not give detail", part)
+		assert.False(t, asking(part).Match([]*model.Permission{allow("*"), deny(actionDetail)}), "denying detail denies %s", part)
+	}
+	assert.False(t, asking(actionProperties).Match([]*model.Permission{allow(actionDetail, actionList)}), "detail does not cover properties")
+	assert.True(t, asking(actionProperties).Match([]*model.Permission{allow(actionProperties)}))
+	assert.True(t, asking(actionProperties).Match([]*model.Permission{allow("*")}))
+	assert.False(t, asking(actionProperties).Match([]*model.Permission{allow("*"), deny(actionProperties)}))
+	assert.True(t, asking(actionDetail).Match([]*model.Permission{allow("*"), deny(actionProperties)}), "denying properties leaves detail")
+	assert.False(t, asking(actionHealth).Match([]*model.Permission{allow(actionList)}), "list covers no part")
+}
+
+func TestConfigTemplateIsAResourceOfItsOwn(t *testing.T) {
+	for resource, want := range map[string]string{
+		"configTemplate":         "configTemplate:*",
+		"project/configTemplate": "project:{projectName}/configTemplate:{templateName}",
+	} {
+		got, err := checkResourcePath(resource)
+		require.NoError(t, err, resource)
+		assert.Equal(t, want, got)
+	}
 }

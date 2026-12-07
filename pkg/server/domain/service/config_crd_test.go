@@ -223,6 +223,54 @@ func TestProjectTemplateUISchemaIsItsOwn(t *testing.T) {
 	assert.Equal(t, "Shop's cluster", labels["clusterName"], "the UI schema beside the template, in its namespace")
 }
 
+// A Config rendered from a sensitive template, whether a ConfigTemplate or a
+// legacy ConfigMap template, is listed and read without its properties.
+func TestSensitiveConfigCRsAreReadWithoutProperties(t *testing.T) {
+	ctx := context.Background()
+	secretTemplate := &configv1alpha1.ConfigTemplate{
+		ObjectMeta: metav1.ObjectMeta{Name: "db-password", Namespace: types.DefaultKubeVelaNS},
+		Spec:       configv1alpha1.ConfigTemplateSpec{Template: legacyTemplate, Scope: "system", Sensitive: true},
+	}
+	legacySecretTemplate := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: config.TemplateConfigMapNamePrefix + "api-token", Namespace: types.DefaultKubeVelaNS,
+			Labels:      map[string]string{types.LabelConfigCatalog: types.VelaCoreConfig, types.LabelConfigScope: "system"},
+			Annotations: map[string]string{types.AnnotationConfigSensitive: "true"}},
+		Data: map[string]string{config.SaveTemplateKey: legacyTemplate},
+	}
+	cr := func(name, template string) *configv1alpha1.Config {
+		return &configv1alpha1.Config{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: types.DefaultKubeVelaNS},
+			Spec: configv1alpha1.ConfigSpec{
+				TemplateRef: &configv1alpha1.ConfigTemplateReference{Name: template},
+				Properties:  &runtime.RawExtension{Raw: []byte(`{"registry":"hunter2"}`)},
+			},
+		}
+	}
+	svc, _ := configCRDService(t, secretTemplate, legacySecretTemplate,
+		cr("prod-db", "db-password"), cr("ci-token", "api-token"), cr("plain", "image-registry"))
+
+	configs, err := svc.ListConfigs(ctx, NoProject, "", true)
+	require.NoError(t, err)
+	got := map[string]bool{}
+	for _, c := range configs {
+		got[c.Name] = c.Sensitive
+		if c.Sensitive {
+			assert.Nil(t, c.Properties, "%s is listed without its properties", c.Name)
+		}
+	}
+	assert.Equal(t, map[string]bool{"prod-db": true, "ci-token": true, "plain": false}, got)
+
+	for _, name := range []string{"prod-db", "ci-token"} {
+		one, err := svc.GetConfig(ctx, NoProject, name)
+		require.NoError(t, err)
+		assert.True(t, one.Sensitive)
+		assert.Nil(t, one.Properties, "%s is read without its properties", name)
+	}
+	plain, err := svc.GetConfig(ctx, NoProject, "plain")
+	require.NoError(t, err)
+	assert.Equal(t, "hunter2", plain.Properties["registry"])
+}
+
 // shopProject answers GetProject for the "shop" project, in namespace "team-shop".
 type shopProject struct{ ProjectService }
 

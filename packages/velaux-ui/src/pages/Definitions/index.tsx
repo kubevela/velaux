@@ -166,7 +166,7 @@ class Definitions extends Component<Props, State> {
   handleChangName = (value: string) => {
     const { list } = this.state;
     const newList: DefinitionBase[] = list.filter((item) => {
-      return item.name && item.name.search(value) != -1;
+      return [item.name, item.type].some((n) => n && n.search(value) != -1);
     });
     this.setState({
       searchValue: value,
@@ -193,7 +193,19 @@ class Definitions extends Component<Props, State> {
         cell: (v: string, i: number, record: DefinitionBase) => {
           return (
             <span className="definition-name">
-              <Link to={`/definitions/${definitionType}/${v}/doc${definitionPlaceQuery(this.place(record))}`}>{v}</Link>
+              <Link to={`/definitions/${definitionType}/${v}/doc${definitionPlaceQuery(this.place(record))}`}>
+                {record.type || v}
+              </Link>
+              {record.deprecated && (
+                <Tag size="small" className="definition-deprecated">
+                  <Translation>Deprecated</Translation>
+                </Tag>
+              )}
+              {record.currentLine && (
+                <Tag size="small" className="definition-current">
+                  <Translation>Current</Translation>
+                </Tag>
+              )}
               {record.abstract && (
                 <Tag size="small" className="definition-abstract">
                   <Translation>Abstract</Translation>

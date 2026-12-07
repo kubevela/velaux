@@ -3,10 +3,12 @@ import { Link } from 'dva/router';
 import { Balloon } from '@alifd/next';
 import React, { useEffect, useState } from 'react';
 import { locationService } from '../../services/LocationService';
+import { ExperimentalTag } from '../../components/ExperimentalTag';
 import { Translation } from '../../components/Translation';
 import i18n from '../../i18n';
 import type { SystemInfo, LoginUserInfo } from '@velaux/data';
 import { LeftMenu, menuService } from '../../services/MenuService';
+import { isPortalRoot, whenServerMode } from '../../utils/hubBase';
 import { customisationService } from '../../services/CustomisationService';
 
 import './index.less';
@@ -27,17 +29,26 @@ const LeftMenuModule = (props: Props) => {
   const path = locationService.getPathName();
   const [menus, setMenus] = useState<LeftMenu[]>();
   const [grafanaConfigs, setGrafanaConfigs] = useState<Config[]>();
+  const portalRoot = isPortalRoot(props.systemInfo?.mode);
   // showComingSoon redraws the menus when the customisation loads or changes.
   const [showComingSoon, setShowComingSoon] = useState(!!customisationService.get().showComingSoon);
   useEffect(() => customisationService.subscribe((c) => setShowComingSoon(!!c.showComingSoon)), []);
   useEffect(() => {
-    if (checkPermission({ resource: 'config', action: 'list' }, '', props.userInfo)) {
+    // A portal has no configs of its own; each hub's pages have theirs. Which
+    // this is waits on system info.
+    if (!checkPermission({ resource: 'config', action: 'list' }, '', props.userInfo)) {
+      return;
+    }
+    whenServerMode().then((mode) => {
+      if (isPortalRoot(mode)) {
+        return;
+      }
       getConfigs('grafana').then((res) => {
         if (res) {
           setGrafanaConfigs(res.configs || []);
         }
       });
-    }
+    });
   }, [props.userInfo]);
 
   useEffect(() => {
@@ -66,7 +77,7 @@ const LeftMenuModule = (props: Props) => {
       }
       setMenus(menus);
     });
-  }, [props.userInfo, path, grafanaConfigs, props.pluginList, showComingSoon]);
+  }, [props.userInfo, path, grafanaConfigs, props.pluginList, portalRoot, showComingSoon]);
 
   if (!props.userInfo) {
     return <div />;
@@ -87,6 +98,7 @@ const LeftMenuModule = (props: Props) => {
             {childrenItem.icon}
             <span className={'menu-item-text'}>
               <Translation>{childrenItem.label}</Translation>
+              {childrenItem.experimental && !props.collapsed && <ExperimentalTag icon />}
             </span>
           </div>
         );
@@ -100,7 +112,7 @@ const LeftMenuModule = (props: Props) => {
             )}
             {childrenItem.comingSoon && (
               <div className="menu-item-hint-soon">
-                <Translation>Coming Soon</Translation>
+                <Translation>{childrenItem.onlyOnHubs ? 'Open a hub to use this' : 'Coming Soon'}</Translation>
               </div>
             )}
           </div>

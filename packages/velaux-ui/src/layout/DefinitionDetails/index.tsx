@@ -91,17 +91,16 @@ class DefinitionDetailsLayout extends Component<Props, State> {
     const { definition } = this.state;
     const where = definition?.scope || definitionPlaceFrom(this.props.location.search).where;
     const typeName = typeNames[definitionType] || _.upperFirst(definitionType);
+    // A crate's definition is shown by the type an Application names it with.
+    const shownName = definition?.type || definitionName;
     return (
       <Fragment>
         <PageHeader
-          breadcrumb={[
-            { to: `/definitions/${definitionType}/config`, title: 'Definitions' },
-            { title: definitionName },
-          ]}
-          title={definition?.alias || definitionName}
+          breadcrumb={[{ to: `/definitions/${definitionType}/config`, title: 'Definitions' }, { title: shownName }]}
+          title={definition?.alias || shownName}
           description={definition?.description}
         >
-          {definition?.alias && <span className="page-head-meta">{definitionName}</span>}
+          {definition?.alias && <span className="page-head-meta">{shownName}</span>}
           {typeName && <StatusBadge tone="neutral" label={typeName} />}
           {where && (
             <StatusBadge

@@ -66,9 +66,16 @@ export function quantityToScalar(quantity: string): number | bigint {
   }
 }
 
+// definitionOption is a definition as a picker offers it, by type, with the
+// current line of a crate's definition installed in several lines marked.
+export function definitionOption(item: { name: string; type?: string; currentLine?: boolean }, current = 'current') {
+  const type = item.type || item.name;
+  return { label: item.currentLine ? `${type} (${current})` : type, value: type };
+}
+
 // transComponentDefinitions groups component types for a picker, leaving out
 // those the application's namespaces may not use, and any group left empty.
-export function transComponentDefinitions(componentDefinitions: ComponentDefinitionsBase[]) {
+export function transComponentDefinitions(componentDefinitions: ComponentDefinitionsBase[], current?: string) {
   const defaultCoreDataSource = ['k8s-objects', 'task', 'webservice', 'worker'];
   const cloud: SelectGroupType = [
     {
@@ -88,13 +95,14 @@ export function transComponentDefinitions(componentDefinitions: ComponentDefinit
       children: [],
     },
   ];
-  (componentDefinitions || []).filter(isUsable).map((item: { name: string; workloadType?: string }) => {
+  (componentDefinitions || []).filter(isUsable).map((item) => {
+    const option = definitionOption(item, current);
     if (item.workloadType === 'configurations.terraform.core.oam.dev') {
-      cloud[0].children.push({ label: item.name, value: item.name });
+      cloud[0].children.push(option);
     } else if (defaultCoreDataSource.includes(item.name)) {
-      core[0].children.push({ label: item.name, value: item.name });
+      core[0].children.push(option);
     } else {
-      custom[0].children.push({ label: item.name, value: item.name });
+      custom[0].children.push(option);
     }
   });
   return [...core, ...custom, ...cloud].filter((group) => group.children.length > 0);

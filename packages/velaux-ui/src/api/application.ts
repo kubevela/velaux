@@ -13,6 +13,7 @@ import type {
 } from '@velaux/data';
 import { scopeParams } from '../components/WorkflowStudio/step-scope';
 import { getDomain } from '../utils/common';
+import { typeKey } from '../utils/definitionType';
 
 import { application, expressions } from './productionLink';
 import { post, get, rdelete, put } from './request';
@@ -182,12 +183,12 @@ export function createTrait(params: Trait, query: TraitQuery) {
 
 export function updateTrait(params: Trait, query: TraitQuery) {
   const { appName, componentName, traitType } = query;
-  return put(`${url}/${appName}/components/${componentName}/traits/${traitType}`, params).then((res) => res);
+  return put(`${url}/${appName}/components/${componentName}/traits/${typeKey(traitType)}`, params).then((res) => res);
 }
 
 export function deleteTrait(query: TraitQuery) {
   const { appName, componentName, traitType } = query;
-  return rdelete(`${url}/${appName}/components/${componentName}/traits/${traitType}`, {}).then((res) => res);
+  return rdelete(`${url}/${appName}/components/${componentName}/traits/${typeKey(traitType)}`, {}).then((res) => res);
 }
 
 export function listRevisions(query: ListRevisionQuery) {

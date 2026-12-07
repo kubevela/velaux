@@ -1,0 +1,306 @@
+.refused {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 32px 16px;
+  text-align: center;
+  h1 {
+    margin: 8px 0 4px;
+    color: var(--grey-900, #0f172a);
+    font-weight: 700;
+    font-size: 40px;
+    letter-spacing: -0.5px;
+  }
+  .refused-detail {
+    color: var(--grey-500);
+    font-size: 16px;
+  }
+  .next-btn {
+    margin-top: 20px;
+  }
+}
+
+// The scene fades out at either side, so the ship sails off into the haze.
+.harbour {
+  width: 440px;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 97%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12%, #000 97%, transparent);
+}
+
+.harbour-water {
+  animation: harbour-drift 5s linear infinite;
+}
+.harbour-water-back {
+  fill: none;
+  stroke: #bfdbfe;
+  stroke-width: 1.2;
+  animation: harbour-drift-back 8s linear infinite;
+}
+.harbour-line {
+  fill: none;
+  stroke: #006fff;
+  stroke-width: 1.4;
+}
+
+.harbour-wall {
+  fill: #64748b;
+}
+.harbour-stones {
+  fill: none;
+  stroke: #475569;
+  stroke-width: 0.8;
+}
+.harbour-gate,
+.harbour-cannon {
+  fill: #1e293b;
+}
+.harbour-pole {
+  stroke: #334155;
+  stroke-width: 1.4;
+}
+.harbour-jetty {
+  fill: #92400e;
+}
+.harbour-post {
+  stroke: #92400e;
+  stroke-width: 2.4;
+}
+.harbour-board {
+  fill: #fef3c7;
+  stroke: #92400e;
+  stroke-width: 1.2;
+}
+.harbour-board-text {
+  fill: #451a03;
+  font-weight: 600;
+  font-size: 9px;
+}
+
+.harbour-staff {
+  stroke: #334155;
+  stroke-width: 1.2;
+}
+.harbour-sail {
+  fill: #006fff;
+}
+.harbour-hull {
+  fill: #000;
+}
+.harbour-flag {
+  fill: #0f172a;
+}
+.harbour-flag-mark {
+  fill: #fff;
+}
+.harbour-flag-bones {
+  stroke: #fff;
+  stroke-width: 0.9;
+  stroke-linecap: round;
+}
+
+// The scene plays once over 8s. The ship halts short of the board. Each part's resting style is the last frame,
+// which is all that shows with reduced motion.
+.harbour-ship {
+  transform: translateX(-90px);
+  animation: harbour-sail 8s ease-in-out forwards;
+}
+.harbour-ship-turn {
+  transform: scaleX(-1);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: harbour-turn 8s linear forwards;
+}
+.harbour-ship-bob {
+  animation: harbour-bob 2.6s ease-in-out infinite;
+}
+.harbour-puff,
+.harbour-flash,
+.harbour-splash {
+  opacity: 0;
+  transform-box: fill-box;
+}
+.harbour-puff {
+  fill: #94a3b8;
+  stroke: #64748b;
+  stroke-width: 0.8;
+  // Smoke billows up and away from the sign.
+  transform-origin: left bottom;
+}
+.harbour-flash {
+  fill: #f59e0b;
+  transform-origin: center;
+}
+.harbour-splash {
+  fill: none;
+  stroke: #3b82f6;
+  stroke-width: 2;
+  stroke-linecap: round;
+  transform-origin: bottom center;
+}
+.harbour-puff-1 {
+  animation: harbour-puff-1 8s ease-out forwards;
+}
+.harbour-puff-2 {
+  animation: harbour-puff-2 8s ease-out forwards;
+}
+.harbour-flash-1 {
+  animation: harbour-flash-1 8s linear forwards;
+}
+.harbour-flash-2 {
+  animation: harbour-flash-2 8s linear forwards;
+}
+.harbour-splash-1 {
+  animation: harbour-splash-1 8s ease-out forwards;
+}
+.harbour-splash-2 {
+  animation: harbour-splash-2 8s ease-out forwards;
+}
+
+@keyframes harbour-sail {
+  0% {
+    transform: translateX(-50px);
+  }
+  28%,
+  58% {
+    transform: translateX(92px);
+    animation-timing-function: ease-in;
+  }
+  100% {
+    transform: translateX(-90px);
+  }
+}
+@keyframes harbour-turn {
+  0%,
+  56% {
+    transform: scaleX(1);
+  }
+  61%,
+  100% {
+    transform: scaleX(-1);
+  }
+}
+@keyframes harbour-bob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(1.8px) rotate(2deg);
+  }
+}
+@keyframes harbour-flash-1 {
+  0%,
+  31% {
+    opacity: 0;
+  }
+  32% {
+    opacity: 1;
+  }
+  35%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes harbour-flash-2 {
+  0%,
+  41% {
+    opacity: 0;
+  }
+  42% {
+    opacity: 1;
+  }
+  45%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes harbour-puff-1 {
+  0%,
+  31% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  32% {
+    opacity: 1;
+    transform: scale(0.8);
+  }
+  37% {
+    opacity: 0.9;
+    transform: scale(1.2) translate(2px, -3px);
+  }
+  46%,
+  100% {
+    opacity: 0;
+    transform: scale(1.8) translate(4px, -7px);
+  }
+}
+@keyframes harbour-puff-2 {
+  0%,
+  41% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  42% {
+    opacity: 1;
+    transform: scale(0.8);
+  }
+  47% {
+    opacity: 0.9;
+    transform: scale(1.2) translate(2px, -3px);
+  }
+  56%,
+  100% {
+    opacity: 0;
+    transform: scale(1.8) translate(4px, -7px);
+  }
+}
+@keyframes harbour-splash-1 {
+  0%,
+  34% {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+  37% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  43%,
+  100% {
+    opacity: 0;
+    transform: scaleY(0.4);
+  }
+}
+@keyframes harbour-splash-2 {
+  0%,
+  44% {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+  47% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  53%,
+  100% {
+    opacity: 0;
+    transform: scaleY(0.4);
+  }
+}
+@keyframes harbour-drift {
+  to {
+    transform: translateX(-20px);
+  }
+}
+@keyframes harbour-drift-back {
+  to {
+    transform: translateX(20px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .harbour * {
+    animation: none !important;
+  }
+}

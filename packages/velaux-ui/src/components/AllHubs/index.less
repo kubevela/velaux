@@ -1,0 +1,136 @@
+.all-hubs-warning {
+  margin-bottom: 12px;
+}
+
+.app-hub {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 12px 6px 10px;
+  white-space: nowrap;
+  background: #eff6ff;
+  border: 1px solid #dbeafe;
+  border-radius: 8px;
+  .app-hub-icon {
+    color: #1d4ed8;
+    font-size: 18px;
+  }
+  .app-hub-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+  .app-hub-name {
+    color: #1e3a8a;
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .app-hub-region {
+    color: #64748b;
+    font-size: 11px;
+  }
+}
+
+.app-hub .app-hub-extra {
+  margin-left: 4px;
+  padding-left: 10px;
+  color: #334155;
+  font-size: 12px;
+  font-family: ui-monospace, monospace;
+  border-left: 1px solid #dbeafe;
+}
+
+.all-hubs-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.all-hubs-muted {
+  color: #8a94a6;
+  font-size: 12px;
+}
+
+.all-hubs-filter {
+  margin-bottom: 16px;
+}
+
+.all-hubs-progress {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: -4px 0 14px;
+  color: #475569;
+  font-size: 12px;
+  .all-hubs-progress-bar {
+    flex: 0 0 240px;
+    height: 4px;
+    overflow: hidden;
+    background: #e2e8f0;
+    border-radius: 2px;
+    div {
+      height: 100%;
+      background: #2563eb;
+      transition: width 0.2s;
+    }
+  }
+  .all-hubs-progress-failed {
+    color: #b45309;
+  }
+}
+
+.all-hubs-warning-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+  .all-hubs-warning-error {
+    color: #92400e;
+  }
+}
+
+.all-hubs-list {
+  .all-hubs-list-item {
+    white-space: nowrap;
+    &:not(:last-of-type)::after {
+      color: #334155;
+      content: ', ';
+    }
+  }
+  .all-hubs-list-more {
+    margin-left: 8px;
+    white-space: nowrap;
+    color: #2563eb;
+    font-size: 12px;
+    cursor: pointer;
+  }
+}
+
+.all-hubs-by-version {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  code {
+    display: inline-block;
+    min-width: 72px;
+    margin-right: 8px;
+    color: #334155;
+    font-size: 12px;
+  }
+}
+
+.all-hubs-age {
+  margin: -4px 0 14px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.all-hubs-more {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  margin: 16px 0 24px;
+  color: #8a94a6;
+}

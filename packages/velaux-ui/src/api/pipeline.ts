@@ -40,47 +40,25 @@ export function loadPipelineRuns(params: { projectName: string; pipelineName: st
   return get(url, {}).then((res) => res);
 }
 
-export function deletePipelineRun(params: {
-  projectName: string;
-  pipelineName: string;
-  runName: string;
-}) {
-  const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}`;
+export function deletePipelineRun(params: { projectName: string; pipelineName: string; runName: string }) {
+  const url = base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}`;
   return rdelete(url, {}).then((res) => res);
 }
 
-export function stopPipelineRun(params: {
-  projectName: string;
-  pipelineName: string;
-  runName: string;
-}) {
+export function stopPipelineRun(params: { projectName: string; pipelineName: string; runName: string }) {
   const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/stop`;
+    base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/stop`;
   return post(url, {}).then((res) => res);
 }
 
-export function loadPipelineRunBase(params: {
-  projectName: string;
-  pipelineName: string;
-  runName: string;
-}) {
-  const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}`;
+export function loadPipelineRunBase(params: { projectName: string; pipelineName: string; runName: string }) {
+  const url = base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}`;
   return get(url, {}).then((res) => res);
 }
 
-export function loadPipelineRunStatus(params: {
-  projectName: string;
-  pipelineName: string;
-  runName: string;
-}) {
+export function loadPipelineRunStatus(params: { projectName: string; pipelineName: string; runName: string }) {
   const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/status`;
+    base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/status`;
   return get(url, {}).then((res) => res);
 }
 
@@ -91,8 +69,7 @@ export function loadPipelineRunStepLogs(params: {
   stepName: string;
 }) {
   const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/log`;
+    base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/log`;
   return get(url, { params: { step: params.stepName } }).then((res) => res);
 }
 
@@ -101,13 +78,8 @@ export function listPipelineContexts(projectName: string, pipelineName: string) 
   return get(url, {}).then((res) => res);
 }
 
-export function deletePipelineContext(
-  projectName: string,
-  pipelineName: string,
-  contextName: string,
-) {
-  const url =
-    base + `/api/v1/projects/${projectName}/pipelines/${pipelineName}/contexts/${contextName}`;
+export function deletePipelineContext(projectName: string, pipelineName: string, contextName: string) {
+  const url = base + `/api/v1/projects/${projectName}/pipelines/${pipelineName}/contexts/${contextName}`;
   return rdelete(url, {}).then((res) => res);
 }
 
@@ -117,10 +89,9 @@ export function updatePipelineContext(
   context: {
     name: string;
     values: Array<{ key: string; value: string }>;
-  },
+  }
 ) {
-  const url =
-    base + `/api/v1/projects/${projectName}/pipelines/${pipelineName}/contexts/${context.name}`;
+  const url = base + `/api/v1/projects/${projectName}/pipelines/${pipelineName}/contexts/${context.name}`;
   return put(url, context).then((res) => res);
 }
 
@@ -131,8 +102,7 @@ export function loadPipelineRunStepOutputs(params: {
   stepName: string;
 }) {
   const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/output`;
+    base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/output`;
   return get(url, { params: { step: params.stepName } }).then((res) => res);
 }
 
@@ -143,8 +113,7 @@ export function loadPipelineRunStepInputs(params: {
   stepName: string;
 }) {
   const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/input`;
+    base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/input`;
   return get(url, { params: { step: params.stepName } }).then((res) => res);
 }
 
@@ -154,7 +123,7 @@ export function createPipelineContext(
   context: {
     name: string;
     values: Array<{ key: string; value: string }>;
-  },
+  }
 ) {
   const url = base + `/api/v1/projects/${projectName}/pipelines/${pipelineName}/contexts`;
   return post(url, context).then((res) => res);
@@ -165,24 +134,14 @@ export function runPipeline(projectName: string, pipelineName: string, contextNa
   return post(url, contextName ? { contextName } : {}).then((res) => res);
 }
 
-export function terminatePipelineRun(params: {
-  projectName: string;
-  pipelineName: string;
-  runName: string;
-}) {
+export function terminatePipelineRun(params: { projectName: string; pipelineName: string; runName: string }) {
   const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/terminate`;
+    base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/terminate`;
   return post(url, {}).then((res) => res);
 }
 
-export function resumePipelineRun(params: {
-  projectName: string;
-  pipelineName: string;
-  runName: string;
-}) {
+export function resumePipelineRun(params: { projectName: string; pipelineName: string; runName: string }) {
   const url =
-    base +
-    `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/resume`;
+    base + `/api/v1/projects/${params.projectName}/pipelines/${params.pipelineName}/runs/${params.runName}/resume`;
   return post(url, {}).then((res) => res);
 }

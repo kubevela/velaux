@@ -75,8 +75,10 @@ type ExpressionService interface {
 }
 
 type expressionServiceImpl struct {
-	enabled           bool
-	KubeClient        client.Client       `inject:"kubeClient"`
+	enabled    bool
+	KubeClient client.Client `inject:"kubeClient"`
+	// ServerKubeClient reads definitions' schemas as VelaUX.
+	ServerKubeClient  client.Client       `inject:"serverKubeClient"`
 	Store             datastore.DataStore `inject:"datastore"`
 	EnvBindingService EnvBindingService   `inject:""`
 	DefinitionService DefinitionService   `inject:""`
@@ -514,8 +516,8 @@ func (e *expressionServiceImpl) checkProperties(ctx context.Context, app *model.
 	if err := json.Unmarshal([]byte(properties), &values); err != nil {
 		return nil
 	}
-	name, version, _ := strings.Cut(typeName, "@")
-	detail, err := e.DefinitionService.DetailDefinitionAt(ctx, name, defType, version)
+	_, version, _ := strings.Cut(typeName, "@")
+	detail, err := e.DefinitionService.DetailDefinitionAt(ctx, definitionName(typeName), defType, version)
 	if err != nil || detail.APISchema == nil {
 		return nil
 	}

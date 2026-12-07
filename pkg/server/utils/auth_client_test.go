@@ -34,7 +34,7 @@ import (
 
 func TestAuthClientAppliesAsTheUser(t *testing.T) {
 	require.NoError(t, features.APIServerMutableFeatureGate.Set("EnableImpersonation=true"))
-	t.Cleanup(func() { _ = features.APIServerMutableFeatureGate.Set("EnableImpersonation=false") })
+	t.Cleanup(func() { _ = features.APIServerMutableFeatureGate.Set("EnableImpersonation=true") })
 
 	var seen []string
 	record := func(ctx context.Context) error {

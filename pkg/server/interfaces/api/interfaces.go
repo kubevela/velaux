@@ -22,6 +22,8 @@ import (
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
 
 	"github.com/emicklei/go-restful/v3"
+
+	servercfg "github.com/kubevela/velaux/pkg/server/config"
 )
 
 // versionPrefix API version prefix.
@@ -29,7 +31,7 @@ var versionPrefix = "/api/v1"
 
 // GetAPIPrefix return the prefix of the api route path
 func GetAPIPrefix() []string {
-	return []string{versionPrefix, viewPrefix, "/v1"}
+	return []string{versionPrefix, viewPrefix, "/v1", scimPrefix}
 }
 
 // viewPrefix the path prefix for view page
@@ -62,7 +64,32 @@ func returns500(b *restful.RouteBuilder) {
 
 // InitAPIBean inits all API handlers, pass in the required parameter object.
 // It can be implemented using the idea of dependency injection.
-func InitAPIBean() []interface{} {
+// InitAPIBean registers the APIs a VelaUX in mode serves. A portal has no
+// KubeVela behind it, so it serves only its own sign-in, users and roles.
+func InitAPIBean(mode string) []interface{} {
+	registeredAPI = nil
+	if mode == servercfg.ModePortal {
+		RegisterAPI(NewAuthentication())
+		RegisterAPI(NewUser())
+		RegisterAPI(NewSystemInfo(mode))
+		RegisterAPI(NewRBAC())
+		RegisterAPI(NewPermissionSet())
+		RegisterAPI(NewHub())
+		RegisterAPI(NewHubSettings())
+		RegisterAPI(NewHubJoin())
+		RegisterAPI(NewServiceKey())
+		RegisterAPI(NewTokenIntegration())
+		RegisterAPI(NewCustomisation())
+		RegisterAPI(NewAllHubs())
+		RegisterAPI(NewRelease())
+		RegisterAPI(NewArtifactRegistry())
+		RegisterAPI(NewReleaseWatch())
+		RegisterAPI(NewScimSecret())
+		RegisterAPI(NewScimSettings())
+		RegisterAPI(NewScim())
+		return beansOf(registeredAPI)
+	}
+
 	// Application
 	RegisterAPI(NewApplication())
 	RegisterAPI(NewProject())
@@ -72,6 +99,7 @@ func InitAPIBean() []interface{} {
 
 	// Extension
 	RegisterAPI(NewDefinition())
+	RegisterAPI(NewReleaseInstall())
 	RegisterAPI(NewExpression())
 	RegisterAPI(NewPackage())
 	RegisterAPI(NewDefKit())
@@ -99,16 +127,26 @@ func InitAPIBean() []interface{} {
 	// Authentication
 	RegisterAPI(NewAuthentication())
 	RegisterAPI(NewUser())
-	RegisterAPI(NewSystemInfo())
+	RegisterAPI(NewServiceKey())
+	RegisterAPI(NewTokenIntegration())
+	RegisterAPI(NewScimSecret())
+	RegisterAPI(NewScimSettings())
+	RegisterAPI(NewScim())
+	RegisterAPI(NewPortalTrust())
+	RegisterAPI(NewSystemInfo(mode))
 	RegisterAPI(NewCloudShellView())
 
 	// RBAC
 	RegisterAPI(NewRBAC())
+	RegisterAPI(NewPermissionSet())
 	RegisterAPI(NewGroupMapping())
-	var beans []interface{}
-	for i := range registeredAPI {
-		beans = append(beans, registeredAPI[i])
+	return append(beansOf(registeredAPI), NewWorkflow())
+}
+
+func beansOf(apis []Interface) []interface{} {
+	beans := make([]interface{}, 0, len(apis))
+	for i := range apis {
+		beans = append(beans, apis[i])
 	}
-	beans = append(beans, NewWorkflow())
 	return beans
 }

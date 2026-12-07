@@ -27,6 +27,7 @@ import (
 
 	"github.com/oam-dev/kubevela/pkg/appfile"
 	"github.com/oam-dev/kubevela/pkg/definition/nsrestrict"
+	"github.com/oam-dev/kubevela/pkg/features"
 	"github.com/oam-dev/kubevela/pkg/utils/addon"
 	"github.com/oam-dev/kubevela/pkg/utils/filters"
 	"github.com/oam-dev/kubevela/pkg/utils/schema"
@@ -41,6 +42,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stypes "k8s.io/apimachinery/pkg/types"
+	utilfeature "k8s.io/apiserver/pkg/util/feature"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -51,6 +53,7 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	"github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
@@ -82,6 +85,9 @@ type DefinitionService interface {
 	AddDefinitionUISchema(ctx context.Context, name, defType string, schema []*schema.UIParameter) ([]*schema.UIParameter, error)
 	// UpdateDefinitionStatus update the status of definition
 	UpdateDefinitionStatus(ctx context.Context, name string, status apisv1.UpdateDefinitionStatusRequest) (*apisv1.DetailDefinitionResponse, error)
+	// ApplyDefinition makes a global definition's spec the one given, as a
+	// whole; on a dry run it only says what it would change.
+	ApplyDefinition(ctx context.Context, name string, req apisv1.ApplyDefinitionRequest, dryRun bool) (*apisv1.ApplyDefinitionResponse, error)
 }
 
 // DefinitionHidden means the definition can not be used in VelaUX
@@ -150,20 +156,7 @@ func (d *definitionServiceImpl) ListDefinitions(ctx context.Context, ops Definit
 }
 
 func (d *definitionServiceImpl) listDefinitions(ctx context.Context, list *unstructured.UnstructuredList, kind string, ops DefinitionQueryOption) ([]*apisv1.DefinitionBase, error) {
-	matchLabels := metav1.LabelSelector{
-		MatchExpressions: []metav1.LabelSelectorRequirement{
-			{
-				Key:      types.LabelDefinitionDeprecated,
-				Operator: metav1.LabelSelectorOpDoesNotExist,
-			},
-			// Modules are in development, and KubeVela refuses a module's type by its
-			// definition's name (it takes module/version/name), so they are not offered.
-			{
-				Key:      types.LabelDefinitionModule,
-				Operator: metav1.LabelSelectorOpDoesNotExist,
-			},
-		},
-	}
+	matchLabels := metav1.LabelSelector{}
 	if ops.Scope != "" {
 		var filterScope string
 		if ops.Scope == "Application" {
@@ -187,7 +180,7 @@ func (d *definitionServiceImpl) listDefinitions(ctx context.Context, list *unstr
 	if err != nil {
 		return nil, err
 	}
-	global, err := d.listIn(ctx, d.KubeClient, list.DeepCopy(), kind, types.DefaultKubeVelaNS, selector, ops)
+	global, err := d.listIn(ctx, d.ServerKubeClient, list.DeepCopy(), kind, types.DefaultKubeVelaNS, selector, ops)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +204,45 @@ func (d *definitionServiceImpl) listDefinitions(ctx context.Context, list *unstr
 	if len(ops.Namespaces) > 0 {
 		markUnusableIn(ctx, d.ServerKubeClient, defs, ops.Namespaces)
 	}
+	orderDefinitions(defs)
 	return defs, nil
+}
+
+// orderDefinitions sorts defs by type, a crate's lines of one definition together
+// and highest ranking first, with deprecated ones last, and marks the current
+// line of each crate definition installed in more than one.
+func orderDefinitions(defs []*apisv1.DefinitionBase) {
+	typeOf := func(d *apisv1.DefinitionBase) string {
+		if d.Type != "" {
+			return d.Type
+		}
+		return d.Name
+	}
+	sort.SliceStable(defs, func(i, j int) bool {
+		if defs[i].Deprecated != defs[j].Deprecated {
+			return !defs[i].Deprecated
+		}
+		return utils.DefinitionTypeLess(typeOf(defs[i]), typeOf(defs[j]))
+	})
+	lines := map[string][]*apisv1.DefinitionBase{}
+	for _, d := range defs {
+		t, ok := utils.ParseDefinitionType(typeOf(d))
+		if ok && t.Crate != "" && !d.Deprecated {
+			key := d.Scope + "/" + t.Crate + "/" + t.Name
+			lines[key] = append(lines[key], d)
+		}
+	}
+	for _, group := range lines {
+		if len(group) < 2 {
+			continue
+		}
+		for _, d := range group {
+			if t, _ := utils.ParseDefinitionType(typeOf(d)); utils.IsStableLine(t.Line) {
+				d.CurrentLine = true
+				break
+			}
+		}
+	}
 }
 
 // listIn lists the definitions of kind in namespace that ops asks for.
@@ -243,6 +274,17 @@ func (d *definitionServiceImpl) listIn(ctx context.Context, cli client.Client, l
 		// KubeVela refuses an Application that names an abstract definition, so it
 		// is listed only for those asking for every definition, as a hidden one is.
 		if definition.Abstract && !ops.QueryAll {
+			continue
+		}
+		if definition.Deprecated && !ops.QueryAll {
+			continue
+		}
+		if !usableInScope(definition, kind, ops.Scope) {
+			continue
+		}
+		// KubeVela renders the addon and crate components only with their feature
+		// gates on, and ships the definitions either way.
+		if kind == kindComponentDefinition && namespace == types.DefaultKubeVelaNS && !componentGateOn(def.GetName()) && !ops.QueryAll {
 			continue
 		}
 		defs = append(defs, definition)
@@ -317,6 +359,7 @@ const AnnoDefinitionCategory = "custom.definition.oam.dev/category"
 func convertDefinitionBase(def unstructured.Unstructured, kind string) (*apisv1.DefinitionBase, error) {
 	definition := &apisv1.DefinitionBase{
 		Name:        def.GetName(),
+		Type:        utils.TypeOfDefinition(&def),
 		Alias:       def.GetAnnotations()[types.AnnoDefinitionAlias],
 		Description: def.GetAnnotations()[types.AnnoDefinitionDescription],
 		Icon:        def.GetAnnotations()[types.AnnoDefinitionIcon],
@@ -330,6 +373,7 @@ func convertDefinitionBase(def unstructured.Unstructured, kind string) (*apisv1.
 		}(),
 		Restrictions: nsrestrict.OfUnstructured(def),
 	}
+	_, definition.Deprecated = def.GetLabels()[types.LabelDefinitionDeprecated]
 	// Read from the object, not the typed spec: older KubeVela types predate them.
 	definition.Abstract, _, _ = unstructured.NestedBool(def.Object, "spec", "abstract")
 	definition.Extends, _, _ = unstructured.NestedString(def.Object, "spec", "extends")
@@ -401,7 +445,7 @@ func (d *definitionServiceImpl) DetailDefinitionAt(ctx context.Context, name, de
 	if err != nil {
 		return nil, err
 	}
-	if err := place.cli.Get(ctx, k8stypes.NamespacedName{Namespace: place.namespace, Name: name}, def); err != nil {
+	if err := place.read.Get(ctx, k8stypes.NamespacedName{Namespace: place.namespace, Name: name}, def); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, bcode.ErrDefinitionNotFound
 		}
@@ -417,7 +461,7 @@ func (d *definitionServiceImpl) DetailDefinitionAt(ctx context.Context, name, de
 		schemaName = fmt.Sprintf("%s-%s", schemaName, version)
 	}
 	var cm v1.ConfigMap
-	if err := place.cli.Get(ctx, k8stypes.NamespacedName{Namespace: place.namespace, Name: schemaName}, &cm); err != nil {
+	if err := place.read.Get(ctx, k8stypes.NamespacedName{Namespace: place.namespace, Name: schemaName}, &cm); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return nil, err
 		}
@@ -441,7 +485,7 @@ func (d *definitionServiceImpl) DetailDefinitionAt(ctx context.Context, name, de
 			defaultUISchema = renderDefaultUISchema(schema)
 		}
 		// patch from custom ui schema
-		definition.UISchema = renderCustomUISchema(ctx, place.cli, place.namespace, name, defType, defaultUISchema)
+		definition.UISchema = renderCustomUISchema(ctx, place.read, place.namespace, name, defType, defaultUISchema)
 	}
 	if data, ok := cm.Data[types.SourceOutputSchema]; ok {
 		output := &openapi3.Schema{}
@@ -508,12 +552,12 @@ func (d *definitionServiceImpl) AddDefinitionUISchema(ctx context.Context, name,
 		return nil, err
 	}
 	var cm v1.ConfigMap
-	if err := place.cli.Get(ctx, k8stypes.NamespacedName{
+	if err := place.write.Get(ctx, k8stypes.NamespacedName{
 		Namespace: place.namespace,
 		Name:      fmt.Sprintf("%s-uischema-%s", defType, name),
 	}, &cm); err != nil {
 		if apierrors.IsNotFound(err) {
-			err = place.cli.Create(ctx, &v1.ConfigMap{
+			err = place.write.Create(ctx, &v1.ConfigMap{
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: place.namespace,
 					Name:      fmt.Sprintf("%s-uischema-%s", defType, name),
@@ -528,7 +572,7 @@ func (d *definitionServiceImpl) AddDefinitionUISchema(ctx context.Context, name,
 		}
 	} else {
 		cm.Data[types.UISchema] = string(dataBate)
-		err := place.cli.Update(ctx, &cm)
+		err := place.write.Update(ctx, &cm)
 		if err != nil {
 			return nil, err
 		}
@@ -553,7 +597,7 @@ func (d *definitionServiceImpl) UpdateDefinitionStatus(ctx context.Context, name
 	if err != nil {
 		return nil, err
 	}
-	if err := place.cli.Get(ctx, k8stypes.NamespacedName{Namespace: place.namespace, Name: name}, def); err != nil {
+	if err := place.write.Get(ctx, k8stypes.NamespacedName{Namespace: place.namespace, Name: name}, def); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, bcode.ErrDefinitionNotFound
 		}
@@ -564,7 +608,7 @@ func (d *definitionServiceImpl) UpdateDefinitionStatus(ctx context.Context, name
 		labels := def.GetLabels()
 		delete(labels, types.LabelDefinitionHidden)
 		def.SetLabels(labels)
-		if err := place.cli.Update(ctx, def); err != nil {
+		if err := place.write.Update(ctx, def); err != nil {
 			return nil, err
 		}
 	}
@@ -575,7 +619,7 @@ func (d *definitionServiceImpl) UpdateDefinitionStatus(ctx context.Context, name
 		}
 		labels[types.LabelDefinitionHidden] = DefinitionHidden
 		def.SetLabels(labels)
-		if err := place.cli.Update(ctx, def); err != nil {
+		if err := place.write.Update(ctx, def); err != nil {
 			return nil, err
 		}
 	}
@@ -817,7 +861,7 @@ func (d *definitionServiceImpl) ListDefinitionRevisions(ctx context.Context, nam
 		return nil, err
 	}
 	var list v1beta1.DefinitionRevisionList
-	if err := place.cli.List(ctx, &list, client.InNamespace(place.namespace)); err != nil {
+	if err := place.read.List(ctx, &list, client.InNamespace(place.namespace)); err != nil {
 		return nil, err
 	}
 	revisions := []apisv1.DefinitionRevision{}
@@ -842,4 +886,28 @@ func scopeOfNamespace(namespace string) string {
 		return definitionScopeGlobal
 	}
 	return definitionScopeProject
+}
+
+// componentGateOn reports whether the KubeVela feature gate the system
+// component named name renders behind, if any, is on, as the controller has it.
+func componentGateOn(name string) bool {
+	switch name {
+	case "crate":
+		return utilfeature.DefaultFeatureGate.Enabled(features.EnableCrateComponent)
+	case "addon":
+		return utilfeature.DefaultFeatureGate.Enabled(features.EnableAddonComponent)
+	default:
+		return true
+	}
+}
+
+// usableInScope reports whether a definition of kind may be offered for scope.
+// A WorkflowRun cannot run a crate's step: the workflow controller resolves a
+// step type by object name only, never crate/line/name.
+func usableInScope(def *apisv1.DefinitionBase, kind, scope string) bool {
+	if kind != kindWorkflowStepDefinition || scope != "WorkflowRun" {
+		return true
+	}
+	t, ok := utils.ParseDefinitionType(def.Type)
+	return !ok || t.Crate == ""
 }

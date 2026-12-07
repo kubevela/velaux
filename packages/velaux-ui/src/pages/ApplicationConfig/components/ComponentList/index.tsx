@@ -23,6 +23,7 @@ import { StatusBadge } from '../../../../components/StatusBadge';
 import { Translation } from '../../../../components/Translation';
 import i18n from '../../../../i18n';
 import { healthLabels } from '../../../ApplicationList/components/AppStatus/health';
+import { typeKey } from '../../../../utils/definitionType';
 import { dependencyItems } from '../../../../utils/dependencies';
 import { locale } from '../../../../utils/locale';
 import type { ComponentStatusIn } from './model';
@@ -154,7 +155,7 @@ const ComponentList = (props: Props) => {
                     {!application?.readOnly && (
                       <Permission
                         request={{
-                          resource: `project:${projectName}/application:${appName}/component:${com.name}/trait:${trait.type}`,
+                          resource: `project:${projectName}/application:${appName}/component:${com.name}/trait:${typeKey(trait.type)}`,
                           action: 'delete',
                         }}
                         project={projectName}

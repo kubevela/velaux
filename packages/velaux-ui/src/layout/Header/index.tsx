@@ -34,6 +34,8 @@ import CloudShell from '../CloudShell';
 import { LayoutMode, Workspace } from '@velaux/data';
 import { Dispatch } from 'redux';
 import { menuService } from '../../services/MenuService';
+import { isPortalRoot, whenServerMode } from '../../utils/hubBase';
+import { sendTelemetry, telemetryVersion } from '../../utils/telemetry';
 import classNames from 'classnames';
 
 type Props = {
@@ -77,7 +79,8 @@ class Header extends Component<Props, State> {
   componentDidMount() {
     this.loadSystemInfo();
     this.loadUserInfo();
-    this.loadEnabledAddons();
+    // A portal has no addons of its own; each hub's pages load that hub's.
+    whenServerMode().then(() => !isPortalRoot() && this.loadEnabledAddons());
     this.unsubscribe = customisationService.subscribe((customisation) => this.setState({ customisation }));
     loadCustomisation();
   }
@@ -114,14 +117,7 @@ class Header extends Component<Props, State> {
   telemetryDataCollection = async () => {
     const { systemInfo } = this.props;
     if (!getData(TelemetryDataCollectionKey) && systemInfo?.enableCollection) {
-      try {
-        axios
-          .post(TelemetryDataCollectionServer, this.buildTelemetryData())
-          .catch()
-          .then(() => {
-            this.setCache();
-          });
-      } catch {}
+      await sendTelemetry(() => axios.post(TelemetryDataCollectionServer, this.buildTelemetryData()), this.setCache);
     }
   };
 
@@ -130,7 +126,7 @@ class Header extends Component<Props, State> {
     return {
       platformID: systemInfo?.platformID,
       installTime: systemInfo?.installTime,
-      version: (systemInfo?.systemVersion?.velaVersion || '') + +'/' + (systemInfo?.systemVersion?.gitVersion || ''),
+      version: telemetryVersion(systemInfo?.systemVersion?.velaVersion, systemInfo?.systemVersion?.gitVersion),
       clusterCount: systemInfo?.statisticInfo.clusterCount || '',
       appCount: systemInfo?.statisticInfo.appCount || '',
       enableAddonList: systemInfo?.statisticInfo.enableAddonList || {},
@@ -256,16 +252,18 @@ class Header extends Component<Props, State> {
         <div className="sidebar-menu">{children}</div>
 
         <div className="sidebar-footer">
-          <Permission request={{ resource: 'cloudshell', action: 'create' }}>
-            <div className="sidebar-footer-item" title="Open Cloud Shell" onClick={this.onOpenCloudShell}>
-              <AiOutlineCode size={18} />
-              {!collapsed && (
-                <span>
-                  <Translation>Cloud Shell</Translation>
-                </span>
-              )}
-            </div>
-          </Permission>
+          {!isPortalRoot(this.props.systemInfo?.mode) && (
+            <Permission request={{ resource: 'cloudshell', action: 'create' }}>
+              <div className="sidebar-footer-item" title="Open Cloud Shell" onClick={this.onOpenCloudShell}>
+                <AiOutlineCode size={18} />
+                {!collapsed && (
+                  <span>
+                    <Translation>Cloud Shell</Translation>
+                  </span>
+                )}
+              </div>
+            </Permission>
+          )}
           <a
             className="sidebar-footer-item"
             title="KubeVela Documents"

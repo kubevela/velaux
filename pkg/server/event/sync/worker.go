@@ -18,7 +18,9 @@ package sync
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"time"
 
 	"github.com/fatih/color"
 	v1 "k8s.io/api/core/v1"
@@ -36,7 +38,14 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/domain/service"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
+	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
+
+// maxSyncRetries is how many times a failed application sync is retried before it is dropped.
+const maxSyncRetries = 5
+
+// waitForAdminInterval is how often an application is retried while the platform has no admin user.
+var waitForAdminInterval = 10 * time.Second
 
 // ApplicationSync sync application from cluster to database
 type ApplicationSync struct {
@@ -97,14 +106,7 @@ func (a *ApplicationSync) Start(ctx context.Context, errorChan chan error) {
 			}
 			app := item
 			if err := cu.AddOrUpdate(ctx, app); err != nil {
-				failTimes := a.Queue.NumRequeues(app)
-				klog.Errorf("fail to add or update application %s: %s, requeue times: %d", app.Name, err.Error(), failTimes)
-				if failTimes < 5 {
-					a.Queue.AddRateLimited(app)
-				} else {
-					klog.Errorf("fail to add or update application %s: %s, requeue times reach the limit(%d), give up", app.Name, err.Error(), failTimes)
-					a.Queue.Forget(app)
-				}
+				requeueFailed(a.Queue, app, err)
 			}
 			a.Queue.Done(app)
 		}
@@ -143,4 +145,25 @@ func (a *ApplicationSync) Start(ctx context.Context, errorChan chan error) {
 	}
 	klog.Info("app syncing started")
 	informer.Run(ctx.Done())
+}
+
+// requeueFailed retries an application whose sync failed, up to maxSyncRetries times.
+// While the platform has no admin user, it retries every waitForAdminInterval without
+// counting toward that limit, since a synced project needs the admin as its owner and
+// the informer never resyncs.
+func requeueFailed(queue workqueue.TypedRateLimitingInterface[*v1beta1.Application], app *v1beta1.Application, err error) {
+	if errors.Is(err, bcode.ErrNoAdminUser) {
+		klog.V(2).Infof("application %s/%s waits for the admin user before syncing", app.Namespace, app.Name)
+		queue.Forget(app)
+		queue.AddAfter(app, waitForAdminInterval)
+		return
+	}
+	failTimes := queue.NumRequeues(app)
+	klog.Errorf("fail to add or update application %s: %s, requeue times: %d", app.Name, err.Error(), failTimes)
+	if failTimes < maxSyncRetries {
+		queue.AddRateLimited(app)
+		return
+	}
+	klog.Errorf("fail to add or update application %s: %s, requeue times reach the limit(%d), give up", app.Name, err.Error(), failTimes)
+	queue.Forget(app)
 }

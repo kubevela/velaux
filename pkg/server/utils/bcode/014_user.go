@@ -39,4 +39,10 @@ var (
 	ErrEmptyAdminEmail = NewBcode(400, 14010, "the admin email is empty, please set the admin email before using sso login")
 	// ErrNoAdminUser is the error of no admin user
 	ErrNoAdminUser = NewBcode(400, 14011, "the admin user is not found, please init the platform first")
+	// ErrUserDisabled is the error of a disabled user signing in or using a token
+	ErrUserDisabled = NewBcode(401, 14012, "the user is disabled")
+	// ErrServiceAccountSignIn is a service account given, or used with, a way to sign in
+	ErrServiceAccountSignIn = NewBcode(400, 14013, "a service account never signs in, so it has no password or email; use a service access key")
+	// ErrLastAdmin is disabling, deleting or demoting the only admin who can still sign in.
+	ErrLastAdmin = NewBcode(400, 14020, "this is the only admin who can sign in; make another admin first")
 )

@@ -3,7 +3,8 @@ import type {
   CreateConfigRequest,
   NamespacedName,
   UpdateConfigRequest,
- ProjectName } from '@velaux/data';
+  ProjectName,
+} from '@velaux/data';
 import { getDomain } from '../utils/common';
 
 import { configs, configTemplates, project } from './productionLink';
@@ -81,10 +82,7 @@ export function getProjectConfigDistributions(query: ProjectName) {
   return get(urlPath, {}).then((res) => res);
 }
 
-export function applyProjectConfigDistribution(
-  projectName: string,
-  params: CreateConfigDistribution,
-) {
+export function applyProjectConfigDistribution(projectName: string, params: CreateConfigDistribution) {
   const urlPath = project + `/${projectName}/distributions`;
   return post(urlPath, params).then((res) => res);
 }

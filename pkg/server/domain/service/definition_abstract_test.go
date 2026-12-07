@@ -52,7 +52,7 @@ func TestListDefinitionsAbstract(t *testing.T) {
 		definitionObject(kindComponentDefinition, "team-web", map[string]interface{}{"workload": workload, "extends": "platform-base"}),
 		definitionObject(kindComponentDefinition, "worker", map[string]interface{}{"workload": workload}),
 	).Build()
-	d := &definitionServiceImpl{KubeClient: cli}
+	d := &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 
 	names := func(queryAll bool) map[string][2]interface{} {
 		defs, err := d.ListDefinitions(context.Background(), DefinitionQueryOption{Type: "component", QueryAll: queryAll})

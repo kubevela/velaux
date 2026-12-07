@@ -51,7 +51,7 @@ func (d *definitionServiceImpl) DefinitionUsage(ctx context.Context, name, defTy
 	if err != nil {
 		return nil, err
 	}
-	if err := place.cli.Get(ctx, client.ObjectKey{Namespace: place.namespace, Name: name}, def); err != nil {
+	if err := place.read.Get(ctx, client.ObjectKey{Namespace: place.namespace, Name: name}, def); err != nil {
 		return nil, err
 	}
 	var apps v1beta1.ApplicationList
@@ -115,18 +115,19 @@ func definitionUsage(def client.Object, defType, name string, apps []v1beta1.App
 
 // usageInApp counts a definition's occurrences in one Application, as the
 // webhook does: each component of the type once, each trait of the type once
-// per component carrying it, a version pin (type@v2) counting as the type.
+// per component carrying it, a version pin (type@v2) counting as the type and
+// a crate's crate/line/name as its definition.
 func usageInApp(app *v1beta1.Application, defType, name string) int {
 	n := 0
 	for _, comp := range app.Spec.Components {
 		if defType == velacache.UsageComponent {
-			if velacache.BaseTypeName(comp.Type) == name {
+			if definitionName(comp.Type) == name {
 				n++
 			}
 			continue
 		}
 		for _, tr := range comp.Traits {
-			if velacache.BaseTypeName(tr.Type) == name {
+			if definitionName(tr.Type) == name {
 				n++
 			}
 		}

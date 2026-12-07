@@ -16,7 +16,7 @@ limitations under the License.
 
 package model
 
-// GroupRoleMapping defines the structure parsed from velaux-rbac-cm ConfigMap.
+// GroupRoleMapping defines the structure parsed from the group mapping ConfigMap.
 // It maps OIDC group names to a list of project/role assignments.
 type GroupRoleMapping struct {
 	Groups map[string][]GroupProjectRole `json:"groups"`

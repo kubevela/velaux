@@ -13,6 +13,7 @@ import { createPolicy, updatePolicy } from '../../../../api/application';
 import { detailPolicyDefinition, getPolicyDefinitions } from '../../../../api/definitions';
 import { VersionSelect } from '../../../../components/VersionSelect';
 import { joinType, splitType } from '../../../../utils/definitionVersion';
+import { typeShortName } from '../../../../utils/definitionType';
 import { AwaitingType } from '../../../../components/AwaitingType';
 import ModalWithFooter from '../../../../components/ModalWithFooter';
 import { If } from '../../../../components/If';
@@ -207,8 +208,8 @@ class PolicyDialog extends React.Component<Props, State> {
     this.removeProperties(() => {
       this.field.setValue('policyVersion', undefined);
       this.loadPolicyDefinitionDetail(value);
-      this.field.setValue('name', value);
-      this.field.setValue('alias', value);
+      this.field.setValue('name', typeShortName(value));
+      this.field.setValue('alias', typeShortName(value));
     });
   };
 
@@ -441,7 +442,7 @@ class PolicyDialog extends React.Component<Props, State> {
     const options: { label: string; value: string }[] = [];
     definitions?.filter(isUsable).map((definition) => {
       if (definition.name != 'override' && definition.name != 'topology') {
-        options.push({ label: definition.name, value: definition.name });
+        options.push({ label: definition.type || definition.name, value: definition.type || definition.name });
       }
     });
     return options;

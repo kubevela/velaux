@@ -1,15 +1,9 @@
 import type { CreateCluster } from '@velaux/data';
 import { getDomain } from '../utils/common';
 
-import {
-  cluster_mock,
-  getClusterDetails_mock,
-  clusterCloudList_mock,
-  connectClusterCloud_mock,
-} from './devLink';
+import { cluster_mock, getClusterDetails_mock, clusterCloudList_mock, connectClusterCloud_mock } from './devLink';
 import { cluster } from './productionLink';
 import { post, get, rdelete, put } from './request';
-
 
 const baseURLOject = getDomain();
 const isMock = baseURLOject.MOCK;
@@ -49,9 +43,7 @@ export function getCloudClustersList(params: any) {
 
 export function connectcloudCluster(params: any) {
   const { provider } = params;
-  const gurl = isMock
-    ? `${connectClusterCloud_mock}`
-    : `${cluster}/cloud_clusters/${provider}/connect`;
+  const gurl = isMock ? `${connectClusterCloud_mock}` : `${cluster}/cloud_clusters/${provider}/connect`;
   delete params.provider;
   return post(gurl, params).then((res) => res);
 }

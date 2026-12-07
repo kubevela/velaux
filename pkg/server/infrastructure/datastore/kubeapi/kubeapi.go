@@ -18,9 +18,12 @@ package kubeapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -34,6 +37,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -283,6 +287,17 @@ func (b bySortOptionConfigMap) Less(i, j int) bool {
 	for _, op := range b.sortBy {
 		x := b.objects[i][op.Key]
 		y := b.objects[j][op.Key]
+		if xs, ok := x.(string); ok {
+			if ys, ok := y.(string); ok {
+				if xs == ys {
+					continue
+				}
+				if op.Order == datastore.SortOrderAscending {
+					return xs < ys
+				}
+				return xs > ys
+			}
+		}
 		_x, xok := x.(time.Time)
 		_y, yok := y.(time.Time)
 		var xScore, yScore float64
@@ -306,7 +321,7 @@ func (b bySortOptionConfigMap) Less(i, j int) bool {
 		}
 		return xScore > yScore
 	}
-	return true
+	return false
 }
 
 func _sortConfigMapBySortOptions(items []corev1.ConfigMap, sortOptions []datastore.SortOption) []corev1.ConfigMap {
@@ -487,10 +502,22 @@ func (m *kubeapi) Count(ctx context.Context, entity datastore.Entity, filterOpti
 	return int64(len(items)), nil
 }
 
+// verifyValue is an index value as a label value: lower case with "@" and " "
+// as "-", or where that is still not a valid label (too long, or another
+// character), a hash of it. Writes and lookups both pass through it.
+// hashedValue is how verifyValue spells a hashed value, so a value spelled
+// that way is hashed too and never shares another's label.
+var hashedValue = regexp.MustCompile(`^h-[0-9a-f]{40}$`)
+
 func verifyValue(v string) string {
 	s := strings.ReplaceAll(v, "@", "-")
 	s = strings.ReplaceAll(s, " ", "-")
-	return strings.ToLower(s)
+	s = strings.ToLower(s)
+	if len(validation.IsValidLabelValue(s)) == 0 && !hashedValue.MatchString(s) {
+		return s
+	}
+	sum := sha256.Sum256([]byte(s))
+	return "h-" + hex.EncodeToString(sum[:])[:40]
 }
 
 func convertIndex2Labels(index map[string]interface{}) map[string]string {

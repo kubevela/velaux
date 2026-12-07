@@ -230,7 +230,8 @@ var _ = Describe("Test namespace service functions", func() {
 
 	It("Test update ui schema", func() {
 		du := &definitionServiceImpl{
-			KubeClient: k8sClient,
+			KubeClient:       k8sClient,
+			ServerKubeClient: k8sClient,
 		}
 		cdata, err := os.ReadFile("./testdata/workflowstep-apply-object.yaml")
 		Expect(err).Should(Succeed())
@@ -250,7 +251,8 @@ var _ = Describe("Test namespace service functions", func() {
 
 	It("Test update status of the definition", func() {
 		du := &definitionServiceImpl{
-			KubeClient: k8sClient,
+			KubeClient:       k8sClient,
+			ServerKubeClient: k8sClient,
 		}
 		detail, err := du.UpdateDefinitionStatus(context.TODO(), "apply-object", v1.UpdateDefinitionStatusRequest{
 			DefinitionType: "workflowstep",

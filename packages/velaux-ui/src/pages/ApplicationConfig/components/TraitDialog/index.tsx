@@ -16,6 +16,7 @@ import type { ExpressionEnv } from '../../../../extends/ExpressionEditor';
 import { detailTraitDefinition, getTraitDefinitions } from '../../../../api/definitions';
 import { VersionSelect } from '../../../../components/VersionSelect';
 import { joinType, splitType } from '../../../../utils/definitionVersion';
+import { typeShortName } from '../../../../utils/definitionType';
 import { AwaitingType } from '../../../../components/AwaitingType';
 import ModalWithFooter from '../../../../components/ModalWithFooter';
 import { If } from '../../../../components/If';
@@ -23,6 +24,7 @@ import { Translation } from '../../../../components/Translation';
 import DefinitionPropertiesForm from '../../../../components/DefinitionPropertiesForm';
 import { propertiesRule } from '../../../../utils/definitionPlugin';
 import i18n from '../../../../i18n';
+import { definitionOption } from '../../../../utils/utils';
 import type { ApplicationComponent, DefinitionDetail, Trait, DefinitionBase, EnvBinding } from '@velaux/data';
 import { deployNamespaces, isUsable } from '../../../../utils/restrictions';
 
@@ -175,7 +177,7 @@ class TraitDialog extends React.Component<Props, State> {
           const podDisruptive: any = {};
           res.definitions?.map((def) => {
             if (def.trait?.podDisruptive) {
-              podDisruptive[def.name] = true;
+              podDisruptive[def.type || def.name] = true;
             }
           });
           this.setState({
@@ -256,7 +258,9 @@ class TraitDialog extends React.Component<Props, State> {
 
   transTraitDefinitions() {
     const { traitDefinitions } = this.state;
-    return (traitDefinitions || []).filter(isUsable).map((item) => ({ label: item.name, value: item.name }));
+    return (traitDefinitions || [])
+      .filter(isUsable)
+      .map((item) => definitionOption(item, i18n.t('current')));
   }
 
   // onDetailsTraitDefinition loads a trait type's form, at the version it is
@@ -294,7 +298,7 @@ class TraitDialog extends React.Component<Props, State> {
   };
 
   setAlias = (traitType: string) => {
-    let alias = traitType;
+    let alias = typeShortName(traitType);
     switch (traitType) {
       case 'scaler':
         alias = i18n.t('Manual Scaler');

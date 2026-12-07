@@ -82,7 +82,7 @@ func (s *addon) GetWebServiceRoute() *restful.WebService {
 	ws.Route(ws.GET("/{addonName}/status").To(s.statusAddon).
 		Doc("show status of an addon").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
-		Filter(s.RbacService.CheckPerm("addon", "detail")).
+		Filter(s.RbacService.CheckPerm("addon", "status")).
 		Returns(200, "OK", apis.AddonStatusResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Param(ws.PathParameter("addonName", "addon name to query status").DataType("string").Required(true)).
@@ -283,9 +283,11 @@ func (s *enabledAddon) GetWebServiceRoute() *restful.WebService {
 	tags := []string{"addon"}
 
 	// List enabled addon from cluster
+	// Every user lists the enabled addons; a key's sets must allow it.
 	ws.Route(ws.GET("/").To(s.list).
 		Doc("list all enabled addons").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Filter(KeyMayList(s.RbacService, "addon")).
 		Param(ws.QueryParameter("registry", "filter addons from given registry").DataType("string")).
 		Param(ws.QueryParameter("query", "Fuzzy search based on name and description.").DataType("string")).
 		Returns(200, "OK", apis.ListEnabledAddonResponse{}).

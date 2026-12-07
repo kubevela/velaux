@@ -33,7 +33,7 @@ export function getAddonsDetails(params: { name: string; version?: string }) {
             version: params.version,
           },
         }
-      : {},
+      : {}
   ).then((res) => res);
 }
 

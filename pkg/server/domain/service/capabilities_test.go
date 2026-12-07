@@ -37,7 +37,7 @@ import (
 )
 
 // velaCore is the vela-core Deployment as its chart installs it, running image.
-func velaCore(image string, labelled bool) *appsv1.Deployment {
+func velaCoreDeployment(image string, labelled bool) *appsv1.Deployment {
 	d := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: types.KubeVelaControllerDeployment, Namespace: types.DefaultKubeVelaNS},
 		Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
@@ -47,6 +47,12 @@ func velaCore(image string, labelled bool) *appsv1.Deployment {
 	if labelled {
 		d.Labels = map[string]string{oam.LabelControllerName: oam.ApplicationControllerName}
 	}
+	return d
+}
+
+// labelledVersion is d with its chart's version label set to v.
+func labelledVersion(d *appsv1.Deployment, v string) *appsv1.Deployment {
+	d.Labels["app.kubernetes.io/version"] = v
 	return d
 }
 
@@ -64,13 +70,14 @@ func TestControllerCapabilities(t *testing.T) {
 		resync  bool
 		restart bool
 	}{
-		{"1.10 has neither", []client.Object{velaCore("oamdev/vela-core:v1.10.10", true)}, "v1.10.10", false, false},
-		{"1.11 has both", []client.Object{velaCore("oamdev/vela-core:v1.11.2", true)}, "v1.11.2", true, true},
-		{"1.12 prereleases have both", []client.Object{velaCore("oamdev/vela-core:v1.12.0-alpha.2", true)}, "v1.12.0-alpha.2", true, true},
-		{"a tag without a v", []client.Object{velaCore("registry.local:5000/vela-core:1.10.6", true)}, "1.10.6", false, false},
-		{"an unlabelled Deployment is found by name", []client.Object{velaCore("oamdev/vela-core:v1.10.10", false)}, "v1.10.10", false, false},
-		{"a build of a branch is assumed to have both", []client.Object{velaCore("oamdev/vela-core:main-3f2a1c", true)}, "main-3f2a1c", true, true},
-		{"an image by digest is assumed to have both", []client.Object{velaCore("oamdev/vela-core@sha256:abc", true)}, "", true, true},
+		{"1.10 has neither", []client.Object{velaCoreDeployment("oamdev/vela-core:v1.10.10", true)}, "1.10.10", false, false},
+		{"1.11 has both", []client.Object{velaCoreDeployment("oamdev/vela-core:v1.11.2", true)}, "1.11.2", true, true},
+		{"1.12 prereleases have both", []client.Object{velaCoreDeployment("oamdev/vela-core:v1.12.0-alpha.2", true)}, "1.12.0-alpha.2", true, true},
+		{"a tag without a v", []client.Object{velaCoreDeployment("registry.local:5000/vela-core:1.10.6", true)}, "1.10.6", false, false},
+		{"an unlabelled Deployment is found by name", []client.Object{velaCoreDeployment("oamdev/vela-core:v1.10.10", false)}, "1.10.10", false, false},
+		{"a build of a branch is assumed to have both", []client.Object{velaCoreDeployment("oamdev/vela-core:main-3f2a1c", true)}, "main-3f2a1c", true, true},
+		{"an image by digest is assumed to have both", []client.Object{velaCoreDeployment("oamdev/vela-core@sha256:abc", true)}, "", true, true},
+		{"the chart's version label over the image tag", []client.Object{labelledVersion(velaCoreDeployment("oamdev/vela-core:main-3f2a1c", true), "1.10.10")}, "1.10.10", false, false},
 		{"no controller found is assumed to have both", nil, "", true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,7 +91,7 @@ func TestControllerCapabilities(t *testing.T) {
 
 func TestReconciliationNeedsTheController(t *testing.T) {
 	ctx := context.Background()
-	cli := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(velaCore("oamdev/vela-core:v1.10.10", true)).Build()
+	cli := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).WithObjects(velaCoreDeployment("oamdev/vela-core:v1.10.10", true)).Build()
 	svc := &applicationServiceImpl{KubeClient: cli}
 
 	needsNewer := func(err error) {
@@ -94,8 +101,13 @@ func TestReconciliationNeedsTheController(t *testing.T) {
 		assert.Equal(t, bcode.ErrNeedsNewerKubeVela.BusinessCode, b.BusinessCode)
 		assert.Equal(t, int32(400), b.HTTPCode)
 		assert.Contains(t, b.Message, "v1.11.0", "the error names the version needed")
-		assert.Contains(t, b.Message, "v1.10.10", "and the version running")
+		assert.Contains(t, b.Message, "runs 1.10.10", "and the version running")
 	}
 	needsNewer(svc.SetReconcileInterval(ctx, nil, "dev", "5m"))
 	needsNewer(svc.RestartWorkflow(ctx, nil, "dev", ""))
+}
+
+func TestWithNoClusterToAskEveryCapabilityIsAssumed(t *testing.T) {
+	caps := controllerCapabilities(context.Background(), nil)
+	assert.Equal(t, apisv1.ControllerCapabilities{ReconcileInterval: true, WorkflowRestart: true}, caps)
 }

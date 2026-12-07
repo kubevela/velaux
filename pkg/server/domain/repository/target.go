@@ -29,11 +29,13 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
+	apiutils "github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
 // CreateTargetNamespace create the namespace of the target
 func CreateTargetNamespace(ctx context.Context, k8sClient client.Client, clusterName, namespace, targetName string) error {
+	ctx = apiutils.AsVelaUXAdmin(ctx)
 	if clusterName == "" || namespace == "" {
 		return bcode.ErrTargetInvalidWithEmptyClusterOrNamespace
 	}
@@ -45,6 +47,7 @@ func CreateTargetNamespace(ctx context.Context, k8sClient client.Client, cluster
 
 // DeleteTargetNamespace delete the namespace of the target
 func DeleteTargetNamespace(ctx context.Context, k8sClient client.Client, clusterName, namespace string) error {
+	ctx = apiutils.AsVelaUXAdmin(ctx)
 	err := utils.UpdateNamespace(multicluster.ContextWithClusterName(ctx, clusterName), k8sClient, namespace,
 		utils.MergeOverrideLabels(map[string]string{
 			oam.LabelRuntimeNamespaceUsage: "",

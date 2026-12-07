@@ -33,7 +33,7 @@ func TestListSourceDefinitionsWithoutTheCRD(t *testing.T) {
 	mapper := meta.NewDefaultRESTMapper(nil)
 	mapper.Add(schema.FromAPIVersionAndKind(definitionAPIVersion, kindComponentDefinition), meta.RESTScopeNamespace)
 	cli := fake.NewClientBuilder().WithScheme(runtime.NewScheme()).WithRESTMapper(mapper).Build()
-	d := &definitionServiceImpl{KubeClient: cli}
+	d := &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}
 	defs, err := d.ListDefinitions(context.Background(), DefinitionQueryOption{Type: definitionTypeSource})
 	require.NoError(t, err)
 	assert.Empty(t, defs)

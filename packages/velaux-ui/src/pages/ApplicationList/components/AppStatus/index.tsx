@@ -56,7 +56,9 @@ export const ComponentHealth = (props: { status?: ApplicationStatusSummary; comp
 };
 
 // EnvHealth lists the envs the application runs in, each with its health.
-export const EnvHealth = (props: { status?: ApplicationStatusSummary }) => {
+// EnvHealth is a chip per env with its health; clusters, where known, are
+// named beside each env.
+export const EnvHealth = (props: { status?: ApplicationStatusSummary; clusters?: Record<string, string[]> }) => {
   const envs = props.status?.envs || [];
   if (envs.length === 0) {
     return null;
@@ -71,6 +73,9 @@ export const EnvHealth = (props: { status?: ApplicationStatusSummary }) => {
         >
           <span className="status-dot" />
           {e.env}
+          {(props.clusters?.[e.env] || []).length > 0 && (
+            <span className="app-env-clusters">{props.clusters?.[e.env].join(', ')}</span>
+          )}
         </span>
       ))}
     </div>

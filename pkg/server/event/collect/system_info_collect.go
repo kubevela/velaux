@@ -32,6 +32,7 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
+	apiutils "github.com/kubevela/velaux/pkg/server/utils"
 
 	"github.com/robfig/cron/v3"
 	"k8s.io/apimachinery/pkg/util/wait"
@@ -247,7 +248,7 @@ func (i InfoCalculateCronJob) calculateAddonInfo(ctx context.Context) (map[strin
 }
 
 func (i InfoCalculateCronJob) calculateClusterInfo(ctx context.Context) (int, error) {
-	cs, err := multicluster.ListVirtualClusters(ctx, i.KubeClient)
+	cs, err := multicluster.ListVirtualClusters(apiutils.AsVelaUXAdmin(ctx), i.KubeClient)
 	if err != nil {
 		return 0, err
 	}

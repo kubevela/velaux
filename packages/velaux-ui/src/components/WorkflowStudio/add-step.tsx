@@ -171,7 +171,7 @@ class AddStep extends React.Component<Props, State> {
     const type = this.chosen();
     const { details, groupMode } = this.state;
     return {
-      type: type?.name || '',
+      type: type?.type || type?.name || '',
       name: details?.name || '',
       alias: details?.alias,
       description: details?.description,

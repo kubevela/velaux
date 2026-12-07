@@ -601,8 +601,9 @@ func (w *workflowServiceImpl) syncRecordFromApplicationStatus(ctx context.Contex
 	record.Mode = status.Mode
 
 	if cb := app.Status.Workflow.ContextBackend; cb != nil && workflowContext == nil && cb.Namespace != "" && cb.Name != "" {
+		// The sync has no caller, so VelaUX reads the context itself.
 		var cm corev1.ConfigMap
-		if err := w.KubeClient.Get(ctx, types.NamespacedName{Namespace: cb.Namespace, Name: cb.Name}, &cm); err != nil {
+		if err := w.KubeClient.Get(utils.AsVelaUXAdmin(ctx), types.NamespacedName{Namespace: cb.Namespace, Name: cb.Name}, &cm); err != nil {
 			klog.Errorf("failed to load the context values of the application %s:%s", app.Name, err.Error())
 		}
 		record.ContextValue = cm.Data

@@ -64,7 +64,7 @@ func TestInstallBuiltinReports(t *testing.T) {
 	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).Build()
 	store, err := kubeapi.New(ctx, datastore.Config{Database: "kubevela"}, cli)
 	require.NoError(t, err)
-	svc := &reportServiceImpl{ServerKubeClient: cli, Store: store}
+	svc := &reportServiceImpl{ServerKubeClient: cli, ImpersonatingKubeClient: cli, Store: store}
 	get := func(name string) (*corev1.ConfigMap, bool) {
 		cm := &corev1.ConfigMap{}
 		err := cli.Get(ctx, k8stypes.NamespacedName{Namespace: "vela-system", Name: name}, cm)
@@ -97,7 +97,7 @@ func TestRetireBuiltinReports(t *testing.T) {
 	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).Build()
 	store, err := kubeapi.New(ctx, datastore.Config{Database: "kubevela"}, cli)
 	require.NoError(t, err)
-	svc := &reportServiceImpl{ServerKubeClient: cli, Store: store}
+	svc := &reportServiceImpl{ServerKubeClient: cli, ImpersonatingKubeClient: cli, Store: store}
 	exists := func(name string) bool {
 		return cli.Get(ctx, k8stypes.NamespacedName{Namespace: "vela-system", Name: name}, &corev1.ConfigMap{}) == nil
 	}

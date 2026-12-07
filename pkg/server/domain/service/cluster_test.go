@@ -18,6 +18,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -159,6 +160,25 @@ var _ = Describe("Test cluster service function", func() {
 		resp, err = service.ListKubeClusters(ctx, "", 3, 3)
 		Expect(err).Should(Succeed())
 		Expect(len(resp.Clusters)).Should(Equal(0))
+	})
+
+	It("lists every cluster, past any page size, when asked for no page, as All Hubs asks", func() {
+		service := clusterServiceImpl{Store: ds, caches: cache, K8sClient: k8sClient}
+		for i := 0; i < 105; i++ {
+			secret := &corev1.Secret{}
+			secret.Name = fmt.Sprintf("many-%03d", i)
+			secret.Namespace = prismclusterv1alpha1.StorageNamespace
+			secret.SetLabels(map[string]string{
+				clustergatewaycommon.LabelKeyClusterEndpointType:   string(clustergatewayv1alpha1.ClusterEndpointTypeConst),
+				clustergatewaycommon.LabelKeyClusterCredentialType: string(clustergatewayv1alpha1.CredentialTypeX509Certificate),
+			})
+			Expect(k8sClient.Create(ctx, secret)).Should(Succeed())
+		}
+		Eventually(func() int {
+			resp, err := service.ListKubeClusters(ctx, "many-", 0, 100)
+			Expect(err).Should(Succeed())
+			return len(resp.Clusters)
+		}, 10*time.Second).Should(Equal(105))
 	})
 })
 

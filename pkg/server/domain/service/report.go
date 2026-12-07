@@ -69,10 +69,12 @@ type reportServiceImpl struct {
 	// KubeClient reads as the signed-in user: a project's own reports.
 	KubeClient client.Client `inject:"kubeClient"`
 	// ServerKubeClient reads as VelaUX: global reports and definitions, which
-	// every project may use, and, impersonating the project, what a report
-	// lists.
-	ServerKubeClient client.Client       `inject:"serverKubeClient"`
-	Store            datastore.DataStore `inject:"datastore"`
+	// every project may use.
+	ServerKubeClient client.Client `inject:"serverKubeClient"`
+	// ImpersonatingKubeClient acts as the user the context carries: the project,
+	// for what a report lists.
+	ImpersonatingKubeClient client.Client       `inject:"impersonatingKubeClient"`
+	Store                   datastore.DataStore `inject:"datastore"`
 	// ApplicationService compares an application as it is now with what runs.
 	ApplicationService ApplicationService `inject:""`
 	// now is the clock elapsed times are read against; time.Now unless a test
@@ -559,7 +561,7 @@ func (s *projectSource) List(ctx context.Context, apiVersion, kind string) ([]re
 		list := &unstructured.UnstructuredList{}
 		list.SetGroupVersionKind(gv.WithKind(kind + "List"))
 		cctx := multicluster.ContextWithClusterName(asProject, ns.cluster)
-		if err := s.r.ServerKubeClient.List(cctx, list, client.InNamespace(ns.namespace)); err != nil {
+		if err := s.r.ImpersonatingKubeClient.List(cctx, list, client.InNamespace(ns.namespace)); err != nil {
 			klog.Warningf("report: list %s in %s/%s for project %s: %v", kind, ns.cluster, ns.namespace, s.project, err)
 			continue
 		}

@@ -255,7 +255,7 @@ class SourceDialog extends React.Component<Props, State> {
                       rules: [{ required: true, message: i18n.t('Please select the source type.').toString() }],
                     })}
                     locale={locale().Select}
-                    dataSource={definitions.map((d) => ({ label: d.name, value: d.name }))}
+                    dataSource={definitions.map((d) => ({ label: d.type || d.name, value: d.type || d.name }))}
                   />
                 </Form.Item>
               </Col>

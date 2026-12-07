@@ -94,7 +94,7 @@ func TestProjectQueryFindsServiceEndpoints(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, store.Add(ctx, &model.Project{Name: "shop"}))
 	require.NoError(t, store.Add(ctx, &model.Env{Name: "prod", Project: "shop", Namespace: "shop-prod"}))
-	v := &velaQLServiceImpl{Store: store, ServerKubeClient: cli}
+	v := &velaQLServiceImpl{Store: store, KubeClient: cli}
 
 	resp, err := v.QueryView(utils.WithUsername(ctx, "shop-dev"), `service-endpoints-view{appNs=shop-prod, appName=web}.status`, "shop")
 	require.NoError(t, err)

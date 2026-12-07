@@ -427,7 +427,7 @@ class ComponentDialog extends React.Component<Props, State> {
                           },
                         ],
                       })}
-                      dataSource={transComponentDefinitions(componentDefinitions)}
+                      dataSource={transComponentDefinitions(componentDefinitions, i18n.t('current'))}
                       onChange={(item: string) => {
                         this.removeProperties();
                         this.field.setValue('componentType', item);

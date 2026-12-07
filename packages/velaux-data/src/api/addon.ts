@@ -83,6 +83,8 @@ export interface AddonBaseStatus {
   name: string;
   phase: 'disabled' | 'enabled' | 'enabling' | 'suspend' | 'disabling';
   managedBy?: AddonManager;
+  /** The version installed. */
+  version?: string;
 }
 
 export interface EnableAddonRequest {

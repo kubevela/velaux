@@ -13,8 +13,7 @@ export function getChartValues(params: {
   chart: string;
   version: string;
 }) {
-  const url =
-    baseURL + repository + '/charts/' + params.chart + '/versions/' + params.version + '/values';
+  const url = baseURL + repository + '/charts/' + params.chart + '/versions/' + params.version + '/values';
   return get(url, {
     params: { repoUrl: params.url, repoType: params.repoType, secretName: params.secretName },
   }).then((res) => res);
@@ -26,7 +25,7 @@ export function getChartValueFiles(params: {
   secretName?: string;
   chart: string;
   version: string;
-  project?: string
+  project?: string;
 }) {
   const url = baseURL + repository + '/chart/values';
   return get(url, {
@@ -36,7 +35,7 @@ export function getChartValueFiles(params: {
       secretName: params.secretName,
       chart: params.chart,
       version: params.version,
-      project: params.project
+      project: params.project,
     },
   }).then((res) => res);
 }
@@ -53,7 +52,7 @@ export function getChartVersions(params: {
   repoType: string;
   chart: string;
   secretName?: string;
-  project?: string
+  project?: string;
 }) {
   const url = baseURL + repository + '/chart/versions';
   return get(url, {
@@ -62,7 +61,7 @@ export function getChartVersions(params: {
       repoType: params.repoType,
       secretName: params.secretName,
       chart: params.chart,
-      project: params.project
+      project: params.project,
     },
   }).then((res) => res);
 }

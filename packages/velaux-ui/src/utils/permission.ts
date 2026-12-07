@@ -85,8 +85,24 @@ export function checkPermission(request?: ResourceAction, project?: string, user
   return false;
 }
 
+// impliedParts are, as on the server, the actions each action also allows:
+// detail its read parts (not a config's properties), update applying a
+// definition's spec.
+const impliedParts: Record<string, string[]> = {
+  detail: ['health', 'status', 'resources', 'schema', 'spec'],
+  update: ['apply'],
+};
+
+function grants(actions: string[], action: string) {
+  return (
+    actions.includes(action) ||
+    actions.includes('*') ||
+    Object.entries(impliedParts).some(([a, parts]) => actions.includes(a) && parts.includes(action))
+  );
+}
+
 export function match(request: ResourceAction, permission: PermissionBase) {
-  if (!permission.actions.includes(request.action) && !permission.actions.includes('*')) {
+  if (!grants(permission.actions, request.action)) {
     return false;
   }
   if (!permission.resources?.length) {

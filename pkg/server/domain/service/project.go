@@ -83,9 +83,11 @@ func (p *projectServiceImpl) GetProject(ctx context.Context, projectName string)
 		}
 		return nil, err
 	}
-	if _, err := utils.GetNamespace(ctx, p.K8sClient, project.GetNamespace()); err != nil {
+	// A project's namespace is remade by VelaUX itself when it has gone.
+	asVelaUX := apiutils.AsVelaUXAdmin(ctx)
+	if _, err := utils.GetNamespace(asVelaUX, p.K8sClient, project.GetNamespace()); err != nil {
 		if apierrors.IsNotFound(err) {
-			if err := utils.CreateNamespace(ctx, p.K8sClient, projectName); err != nil && !apierrors.IsAlreadyExists(err) {
+			if err := utils.CreateNamespace(asVelaUX, p.K8sClient, projectName); err != nil && !apierrors.IsAlreadyExists(err) {
 				return nil, bcode.ErrProjectNamespaceFail
 			}
 		}
@@ -243,7 +245,7 @@ func (p *projectServiceImpl) Init(ctx context.Context) error {
 // ListStaleProjectAccess lists RoleBindings on the hub that still name the group of a project that no longer exists.
 func (p *projectServiceImpl) ListStaleProjectAccess(ctx context.Context) ([]apisv1.StaleProjectAccess, error) {
 	var bindings rbacv1.RoleBindingList
-	if err := p.K8sClient.List(ctx, &bindings); err != nil {
+	if err := p.K8sClient.List(apiutils.AsVelaUXAdmin(ctx), &bindings); err != nil {
 		return nil, err
 	}
 	exists := map[string]bool{}
@@ -334,8 +336,8 @@ func (p *projectServiceImpl) CreateProject(ctx context.Context, req apisv1.Creat
 	if namespace == "" {
 		namespace = req.Name
 	}
-	createCtx := apiutils.WithProject(ctx, "")
-	if err := utils.CreateNamespace(createCtx, p.K8sClient, namespace); err != nil && !apierrors.IsAlreadyExists(err) {
+	createCtx := apiutils.AsVelaUXAdmin(ctx)
+	if err := utils.CreateNamespace(apiutils.AsVelaUXAdmin(createCtx), p.K8sClient, namespace); err != nil && !apierrors.IsAlreadyExists(err) {
 		return nil, bcode.ErrProjectNamespaceFail
 	}
 	newProject := &model.Project{
@@ -363,6 +365,7 @@ func (p *projectServiceImpl) CreateProject(ctx context.Context, req apisv1.Creat
 
 // managePrivilegesForProject grant or revoke privileges for project
 func managePrivilegesForProject(ctx context.Context, cli client.Client, project *model.Project, revoke bool) error {
+	ctx = apiutils.AsVelaUXAdmin(ctx)
 	p := &auth.ApplicationPrivilege{Cluster: types.ClusterLocalName, Namespace: project.Namespace}
 	identity := &auth.Identity{Groups: []string{apiutils.KubeVelaProjectGroupPrefix + project.Name}}
 	writer := &bytes.Buffer{}
@@ -545,7 +548,7 @@ func (p *projectServiceImpl) UpdateProjectUser(ctx context.Context, projectName 
 
 func (p *projectServiceImpl) ListTerraformProviders(ctx context.Context, _ string) ([]*apisv1.TerraformProvider, error) {
 	l := &terraformapi.ProviderList{}
-	listCtx := apiutils.WithProject(ctx, "")
+	listCtx := apiutils.AsVelaUXAdmin(ctx)
 	if err := p.K8sClient.List(listCtx, l, client.InNamespace(types.ProviderNamespace)); err != nil {
 		if meta.IsNoMatchError(err) {
 			return []*apisv1.TerraformProvider{}, nil

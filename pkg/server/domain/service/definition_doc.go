@@ -55,7 +55,7 @@ func (d *definitionServiceImpl) DefinitionDoc(ctx context.Context, name, defType
 		capability.Example = fetchExample(ctx, exampleURL)
 	}
 	ref := &docgen.MarkdownReference{Compiler: providers.DefaultCompiler.Get()}
-	ref.Client = d.KubeClient
+	ref.Client = d.ServerKubeClient
 	ref.I18N = &docgen.En
 	if lang == "zh" {
 		ref.I18N = &docgen.Zh
@@ -146,7 +146,7 @@ func (d *definitionServiceImpl) DefinitionCUE(ctx context.Context, name, defType
 	if err != nil {
 		return nil, err
 	}
-	if err := place.cli.Get(ctx, client.ObjectKey{Namespace: place.namespace, Name: name}, &def.Unstructured); err != nil {
+	if err := place.read.Get(ctx, client.ObjectKey{Namespace: place.namespace, Name: name}, &def.Unstructured); err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, bcode.ErrDefinitionNotFound
 		}
@@ -165,7 +165,7 @@ func (d *definitionServiceImpl) DefinitionCUE(ctx context.Context, name, defType
 func (d *definitionServiceImpl) capabilityOf(ctx context.Context, name, defType string) (*types.Capability, string, error) {
 	// A type with no definition kind is refused below, as one with no
 	// documentation.
-	place := definitionPlace{namespace: types.DefaultKubeVelaNS, cli: d.KubeClient}
+	place := d.systemPlace()
 	if _, kind, err := getKindAndVersion(defType); err == nil {
 		if place, err = d.placeOf(ctx, kind, name); err != nil {
 			return nil, "", err
@@ -173,7 +173,7 @@ func (d *definitionServiceImpl) capabilityOf(ctx context.Context, name, defType 
 	}
 	key := client.ObjectKey{Namespace: place.namespace, Name: name}
 	get := func(obj client.Object) (string, error) {
-		if err := place.cli.Get(ctx, key, obj); err != nil {
+		if err := place.read.Get(ctx, key, obj); err != nil {
 			if apierrors.IsNotFound(err) {
 				return "", bcode.ErrDefinitionNotFound
 			}

@@ -90,7 +90,7 @@ func shopExpressionService(t *testing.T) *expressionServiceImpl {
 		}),
 	}
 	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(app, rt, workload, route, schemas[0], schemas[1], schemas[2]).Build()
-	return &expressionServiceImpl{enabled: true, KubeClient: cli, EnvBindingService: oneEnv{namespace: "prod", name: "shop"}}
+	return &expressionServiceImpl{enabled: true, KubeClient: cli, ServerKubeClient: cli, EnvBindingService: oneEnv{namespace: "prod", name: "shop"}}
 }
 
 func schemaConfigMap(name string, data map[string]string) *corev1.ConfigMap {

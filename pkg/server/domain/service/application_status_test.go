@@ -141,6 +141,24 @@ func TestApplicationStatusFromDerivesDependenciesFromTheDeployedSpec(t *testing.
 	})
 }
 
+func TestAppliedResourcesNameEachObjectAndItsCluster(t *testing.T) {
+	status, err := applicationStatusFrom(application(t, `{
+		"apiVersion": "core.oam.dev/v1beta1", "kind": "Application", "metadata": {"name": "shop"},
+		"status": {"appliedResources": [
+			{"apiVersion": "apps/v1", "kind": "Deployment", "namespace": "shop", "name": "cart", "creator": "workflow"},
+			{"cluster": "eu", "apiVersion": "v1", "kind": "Service", "namespace": "shop", "name": "cart"}
+		]}
+	}`))
+	require.NoError(t, err)
+	got := appliedResourcesFrom(status)
+	want := []apisv1.AppliedResource{
+		{Cluster: "local", APIVersion: "apps/v1", Kind: "Deployment", Namespace: "shop", Name: "cart"},
+		{Cluster: "eu", APIVersion: "v1", Kind: "Service", Namespace: "shop", Name: "cart"},
+	}
+	require.Equal(t, want, got)
+	require.Equal(t, []apisv1.AppliedResource{}, appliedResourcesFrom(nil), "an env not deployed applies nothing, as an empty list")
+}
+
 // A spec changed since VelaUX last deployed it is never rolled out while the deploy's publishVersion stays.
 func TestApplicationStatusFromReportsChangesOutsideVelaUX(t *testing.T) {
 	for _, tc := range []struct {

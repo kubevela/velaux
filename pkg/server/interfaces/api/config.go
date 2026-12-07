@@ -119,7 +119,7 @@ func (s *configTemplate) GetWebServiceRoute() *restful.WebService {
 	ws.Route(ws.GET("/").To(s.listConfigTemplates).
 		Doc("List all config templates from the system namespace").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
-		Filter(s.RbacService.CheckPerm("config", "list")).
+		Filter(templateCheck(s.RbacService, "", "list")).
 		Returns(200, "OK", apis.ListConfigTemplateResponse{}).
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Writes([]apis.ListConfigTemplateResponse{}))
@@ -127,7 +127,7 @@ func (s *configTemplate) GetWebServiceRoute() *restful.WebService {
 	ws.Route(ws.GET("{templateName}").To(s.getConfigTemplate).
 		Doc("Detail a template").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
-		Filter(s.RbacService.CheckPerm("config", "detail")).
+		Filter(templateCheck(s.RbacService, "", "detail")).
 		Param(ws.PathParameter("templateName", "identifier of the config template").DataType("string")).
 		Param(ws.QueryParameter("namespace", "the name of the namespace").DataType("string")).
 		Returns(200, "OK", apis.ConfigTemplateDetail{}).
@@ -214,7 +214,12 @@ func (s *config) updateConfig(req *restful.Request, res *restful.Response) {
 }
 
 func (s *config) getConfigs(req *restful.Request, res *restful.Response) {
-	configs, err := s.ConfigService.ListConfigs(req.Request.Context(), "", req.QueryParameter("template"), true)
+	values, err := readsValues(req, s.RbacService, "config")
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	configs, err := s.ConfigService.ListConfigs(req.Request.Context(), "", req.QueryParameter("template"), values)
 	if err != nil {
 		bcode.ReturnError(req, res, err)
 		return
@@ -229,6 +234,10 @@ func (s *config) getConfigs(req *restful.Request, res *restful.Response) {
 func (s *config) getConfig(req *restful.Request, res *restful.Response) {
 	t, err := s.ConfigService.GetConfig(req.Request.Context(), "", req.PathParameter("configName"))
 	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := withoutValuesUnlessRead(req, s.RbacService, "config", t); err != nil {
 		bcode.ReturnError(req, res, err)
 		return
 	}
@@ -248,5 +257,41 @@ func (s *config) deleteConfig(req *restful.Request, res *restful.Response) {
 	if err := res.WriteEntity(apis.EmptyResponse{}); err != nil {
 		bcode.ReturnError(req, res, err)
 		return
+	}
+}
+
+// readsValues is whether a config read returns values: unless the caller
+// asks properties=exclude, only to a caller holding properties on resource.
+func readsValues(req *restful.Request, rbac service.RBACService, resource string) (bool, error) {
+	if req.QueryParameter("properties") == "exclude" {
+		return false, nil
+	}
+	return rbac.Allows(req.Request.Context(), resource, req.PathParameter, "properties")
+}
+
+// withoutValuesUnlessRead drops c's values unless readsValues allows them.
+func withoutValuesUnlessRead(req *restful.Request, rbac service.RBACService, resource string, c *apis.Config) error {
+	values, err := readsValues(req, rbac, resource)
+	if err != nil {
+		return err
+	}
+	if !values {
+		c.Properties = nil
+	}
+	return nil
+}
+
+// templateCheck checks a config template read with the configTemplate action
+// where the caller holds it, and with config's otherwise, which reads templates
+// too. scope is "" for the platform or "project/".
+func templateCheck(rbac service.RBACService, scope, action string) restful.FilterFunction {
+	template := rbac.CheckPerm(scope+"configTemplate", action)
+	config := rbac.CheckPerm(scope+"config", action)
+	return func(req *restful.Request, res *restful.Response, chain *restful.FilterChain) {
+		if ok, err := rbac.Allows(req.Request.Context(), scope+"configTemplate", req.PathParameter, action); err == nil && ok {
+			template(req, res, chain)
+			return
+		}
+		config(req, res, chain)
 	}
 }

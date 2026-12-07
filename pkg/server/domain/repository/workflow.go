@@ -449,9 +449,13 @@ func UpdateAppEnvWorkflow(ctx context.Context, kubeClient client.Client, ds data
 	return nil
 }
 
-// GetComponentDefinition will get componentDefinition by kube client
-func GetComponentDefinition(ctx context.Context, kubeClient client.Client, name string) (*v1beta1.ComponentDefinition, error) {
+// GetComponentDefinition reads the system ComponentDefinition a component type names.
+func GetComponentDefinition(ctx context.Context, kubeClient client.Client, typeName string) (*v1beta1.ComponentDefinition, error) {
 	var componentDefinition v1beta1.ComponentDefinition
+	name := typeName
+	if t, ok := utils.ParseDefinitionType(typeName); ok {
+		name = t.Object
+	}
 	if err := kubeClient.Get(ctx, k8stypes.NamespacedName{Namespace: types.DefaultKubeVelaNS, Name: name}, &componentDefinition); err != nil {
 		return nil, err
 	}

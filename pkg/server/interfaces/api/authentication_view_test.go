@@ -69,6 +69,12 @@ func (p parsingSessions) ValidateToken(_ context.Context, token, grantType strin
 	return claims, &model.User{Name: claims.Username}, nil
 }
 
+// SessionAllowed allows every session an admin could end.
+func (parsingSessions) SessionAllowed(context.Context, *model.CustomClaims) error { return nil }
+
+// Tests that do not set their own check a token by parsing it.
+func init() { sessions = parsingSessions{} }
+
 func withSessions(t *testing.T, s service.AuthenticationService) {
 	t.Helper()
 	before := sessions
@@ -90,6 +96,7 @@ func TestEveryRequestChecksTheSession(t *testing.T) {
 	user, _ := req.Context().Value(&apis.CtxKeyUserModel).(*model.User)
 	require.NotNil(t, user, "the user loaded for the check is handed on, so later filters need not read it again")
 	assert.Equal(t, "admin", user.Name)
+	assert.Equal(t, model.SignInPassword, service.SignInViaFrom(req.Context()), "how the session signed in is handed on, for the identity the portal sends hubs")
 
 	ok, _, rec := call(accessToken(t, "gone", time.Now().Add(time.Hour)))
 	assert.False(t, ok)
@@ -144,6 +151,23 @@ func TestViewAuthentication(t *testing.T) {
 		req.AddCookie(&http.Cookie{Name: viewTokenCookie, Value: "not-a-token"})
 		assert.False(t, authTokenCheck(req, httptest.NewRecorder()))
 	})
+}
+
+func TestAnEndedPasswordSessionIsRefusedOnEveryRequest(t *testing.T) {
+	defer func(old func(context.Context, *model.CustomClaims) error) { sessionCheck = old }(sessionCheck)
+	sessionCheck = func(_ context.Context, c *model.CustomClaims) error {
+		if c.SignedInVia() == model.SignInPassword {
+			return bcode.ErrPasswordSessionEnded
+		}
+		return nil
+	}
+	withSessions(t, parsingSessions{})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/user_info", nil)
+	req.Header.Set("Authorization", "Bearer "+accessToken(t, "admin", time.Now().Add(time.Hour)))
+	rec := httptest.NewRecorder()
+	assert.False(t, authTokenCheck(req, rec), "even a route that asks for no permission")
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Contains(t, rec.Body.String(), "12017")
 }
 
 // loggingOut records whose sessions it ended.

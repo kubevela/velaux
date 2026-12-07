@@ -1,11 +1,13 @@
+import { typeShortName } from './definitionType';
+
 // sourceNamePattern is a CEL identifier: a source is read as $(source.<name>),
 // where cluster-info would parse as a subtraction.
 export const sourceNamePattern = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
-// sourceBindingName suggests a binding for a source of the given type:
-// cluster-info becomes clusterInfo.
+// sourceBindingName suggests a binding for a source of the given type, from
+// its own name: cluster-info becomes clusterInfo, acme/v1/db-endpoint dbEndpoint.
 export function sourceBindingName(type: string): string {
-  const name = type
+  const name = typeShortName(type)
     .replace(/[^a-zA-Z0-9]+([a-zA-Z0-9])/g, (_, c: string) => c.toUpperCase())
     .replace(/[^a-zA-Z0-9]/g, '');
   return /^[0-9]/.test(name) ? `source${name}` : name;

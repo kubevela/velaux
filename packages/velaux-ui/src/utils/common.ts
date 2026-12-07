@@ -88,8 +88,9 @@ export const CLUSTERS_PATH = 'clusters';
 export const ADDONS_PATH = 'addons';
 export const WORKFLOWS_PATH = 'workflows';
 
+// momentDate is time as a date and time, or "" where there is none, which Go writes as its zero time.
 export function momentDate(time: undefined | string): string {
-  if (!time) {
+  if (!time || time.startsWith('0001-01-01')) {
     return '';
   }
   return moment(time).format('YYYY/MM/DD HH:mm:ss');

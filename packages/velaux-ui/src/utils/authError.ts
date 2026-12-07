@@ -7,6 +7,10 @@ export function signedOutTitle(code?: number): string {
       return 'Your session has ended(12013)';
     case 12004:
       return 'The token is invalid(12004)';
+    case 12017:
+      return 'Password sessions were ended; sign in through SSO(12017)';
+    case 14012:
+      return 'Your account is disabled(14012)';
     default:
       return 'The token is expired(12010)';
   }

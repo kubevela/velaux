@@ -28,6 +28,10 @@ import Configs from '../../pages/Configs';
 import Definitions from '../../pages/Definitions';
 import EnvPage from '../../pages/EnvPage';
 import GroupMappings from '../../pages/GroupMappings';
+import ServiceKeys from '../../pages/ServiceKeys';
+import PermissionSets from '../../pages/PermissionSets';
+import ProjectPermissionSets from '../../pages/ProjectPermissionSets';
+import TokenIntegrations from '../../pages/TokenIntegrations';
 import ProjectAccess from '../../pages/ProjectAccess';
 import NotFound from '../../pages/NotFound';
 import PipelineListPage from '../../pages/PipelineListPage';
@@ -49,6 +53,29 @@ import DefinitionsLayout from '../Definitions';
 import ProjectLayout from '../Project';
 import MyProjectList from '../../pages/MyProjectList';
 import PlatformSetting from '../../pages/PlatformSetting';
+import { connect } from 'dva';
+import type { SystemInfo } from '@velaux/data';
+import AllHubsAddons from '../../pages/AllHubsAddons';
+import AllHubsApplications from '../../pages/AllHubsApplications';
+import AllHubsClusters from '../../pages/AllHubsClusters';
+import ReleaseDetail from '../../pages/Releases/Detail';
+import Releases from '../../pages/Releases';
+import AllHubsDefinitions from '../../pages/AllHubsDefinitions';
+import AllHubsProjects from '../../pages/AllHubsProjects';
+import ManageHubs from '../../pages/ManageHubs';
+import PortalHubs from '../../pages/PortalHubs';
+import { isPortalRoot } from '../../utils/hubBase';
+
+// RootPage is a portal's hubs, or a hub's applications, once the server has
+// said which it is.
+const RootPage = connect((store: any) => ({ systemInfo: store.user.systemInfo }))(
+  ({ systemInfo }: { systemInfo?: SystemInfo }) => {
+    if (!systemInfo?.platformID) {
+      return null;
+    }
+    return isPortalRoot(systemInfo.mode) ? <PortalHubs /> : <Redirect to="/applications" />;
+  }
+);
 import { AppConfigPage, AppRootPage } from '../AppRootPage';
 
 export default function Router() {
@@ -57,9 +84,7 @@ export default function Router() {
       <Route
         exact
         path="/"
-        render={() => {
-          return <Redirect to="/applications" />;
-        }}
+        render={() => <RootPage />}
       />
       <Route
         exact
@@ -363,6 +388,18 @@ export default function Router() {
       />
       <Route
         exact
+        path="/projects/:projectName/permission-sets"
+        render={(props: any) => {
+          const mergeProps = { ...props, ...{ activeId: 'permission-sets' } };
+          return (
+            <ProjectLayout {...mergeProps}>
+              <ProjectPermissionSets {...mergeProps} />
+            </ProjectLayout>
+          );
+        }}
+      />
+      <Route
+        exact
         path="/projects/:projectName/members"
         render={(props: any) => {
           const mergeProps = { ...props, ...{ activeId: 'members' } };
@@ -488,6 +525,74 @@ export default function Router() {
         path="/settings"
         render={(props: any) => {
           return <PlatformSetting {...props}></PlatformSetting>;
+        }}
+      />
+      <Route
+        exact
+        path="/permission-sets"
+        render={(props: any) => {
+          return <PermissionSets {...props}></PermissionSets>;
+        }}
+      />
+      <Route
+        path="/service-keys"
+        render={(props: any) => {
+          return <ServiceKeys {...props}></ServiceKeys>;
+        }}
+      />
+      <Route
+        path="/integrations"
+        render={() => {
+          return <TokenIntegrations />;
+        }}
+      />
+      <Route
+        path="/all/projects"
+        render={() => {
+          return <AllHubsProjects />;
+        }}
+      />
+      <Route
+        path="/all/clusters"
+        render={() => {
+          return <AllHubsClusters />;
+        }}
+      />
+      <Route
+        path="/all/definitions"
+        render={() => {
+          return <AllHubsDefinitions />;
+        }}
+      />
+      <Route
+        exact
+        path="/all/releases"
+        render={() => {
+          return <Releases />;
+        }}
+      />
+      <Route
+        path="/all/releases/:releaseID"
+        render={(props: any) => {
+          return <ReleaseDetail id={props.match.params.releaseID} />;
+        }}
+      />
+      <Route
+        path="/all/addons"
+        render={() => {
+          return <AllHubsAddons />;
+        }}
+      />
+      <Route
+        path="/all/applications"
+        render={() => {
+          return <AllHubsApplications />;
+        }}
+      />
+      <Route
+        path="/settings/hubs"
+        render={(props: any) => {
+          return <ManageHubs {...props}></ManageHubs>;
         }}
       />
       <Route

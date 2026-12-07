@@ -424,6 +424,9 @@ export interface ApplicationComponentBase {
   alias?: string;
   description?: string;
   labels?: Record<string, string>;
+  // type is the component's type, as a component's detail names it.
+  type: string;
+  /** @deprecated use type */
   componentType: string;
   creator?: string;
   main: boolean;
@@ -619,8 +622,13 @@ export interface ApplicationQuery {
 
 export interface ComponentDefinitionsBase {
   name: string;
+  // type is how an Application names it: its name, or crate/line/name for a crate's.
+  type?: string;
   workloadType?: string;
   unusableIn?: string[];
+  // currentLine marks the highest ranking stable line of a crate's definition
+  // installed in more than one line.
+  currentLine?: boolean;
 }
 
 export interface ApplicationPolicyBase {

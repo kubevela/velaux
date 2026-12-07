@@ -6,9 +6,12 @@ import { getMessage } from '../api/status';
 import ResetLogin from '../utils/resetLogin';
 import { getToken } from '../utils/storage';
 import { handleError } from '../utils/errors';
+import { hubBase } from '../utils/hubBase';
+import { wantsCustomError } from '../api/customError';
+import { hubRefused, noteRefusedRead } from '../utils/pageRefusal';
 
 const domainObj = getDomain();
-let baseURL = domainObj.APIBASE;
+let baseURL = hubBase() + domainObj.APIBASE;
 type RetryRequests = (token: string) => void;
 let isRefreshing = false;
 let retryRequests: RetryRequests[] = [];
@@ -17,6 +20,9 @@ export const handleAPIError = (err: any, customError: boolean) => {
   const { data, status } = err;
   if (customError) {
     throw data;
+  } else if (status === 403 && hubRefused()) {
+    // The page shows the hub's refusal; each read it refuses needs no toast.
+    return;
   } else if (data && data.BusinessCode) {
     handleError(data);
   } else {
@@ -27,7 +33,8 @@ export const handleAPIError = (err: any, customError: boolean) => {
 async function getRefreshTokenFunc() {
   const refreshToken = localStorage.getItem('refreshToken') || '';
   return await axios({
-    url: `${baseURL}/api/v1/auth/refresh_token`,
+    // The token is the one signed in to whoever served the page.
+    url: `${domainObj.APIBASE}/api/v1/auth/refresh_token`,
     method: 'GET',
     headers: {
       RefreshToken: refreshToken,
@@ -113,9 +120,14 @@ export class BackendWrapper implements BackendSrv {
               });
             });
           }
-        } else if (data.BusinessCode === 12010 || data.BusinessCode === 12004 || data.BusinessCode === 12013) {
+        } else if ([12010, 12004, 14012, 12017, 12013].includes(data.BusinessCode)) {
+          // An expired refresh token, an invalid token, a disabled user, an
+          // ended password session, or an ended session: sign in again.
           return ResetLogin.getInstance(data.BusinessCode).reset;
         } else {
+          if (config?.method === 'get') {
+            noteRefusedRead(config.url || '', error.response.status, data);
+          }
           return Promise.reject(error.response || error);
         }
       }
@@ -140,45 +152,45 @@ export class BackendWrapper implements BackendSrv {
 
   post(url: string, params?: any, customError?: boolean) {
     return this.axiosInstance
-      .post(baseURL + url, params)
+      .post(url, params)
       .then((res) => {
         return res && res.data;
       })
       .catch((err) => {
-        handleAPIError(err, params.customError || customError);
+        handleAPIError(err, wantsCustomError(params, customError));
       });
   }
 
   get(url: string, params?: any, customError?: boolean) {
     return this.axiosInstance
-      .get(baseURL + url, params)
+      .get(url, params)
       .then((res) => {
         return res && res.data;
       })
       .catch((err) => {
-        handleAPIError(err, params.customError || customError);
+        handleAPIError(err, wantsCustomError(params, customError));
       });
   }
 
   delete(url: string, params?: any, customError?: boolean) {
     return this.axiosInstance
-      .delete(baseURL + url, params)
+      .delete(url, params)
       .then((res) => {
         return res && res.data;
       })
       .catch((err) => {
-        handleAPIError(err, params.customError || customError);
+        handleAPIError(err, wantsCustomError(params, customError));
       });
   }
 
   put(url: string, params?: any, customError?: boolean) {
     return this.axiosInstance
-      .put(baseURL + url, params)
+      .put(url, params)
       .then((res) => {
         return res && res.data;
       })
       .catch((err) => {
-        handleAPIError(err, params.customError || customError);
+        handleAPIError(err, wantsCustomError(params, customError));
       });
   }
 }

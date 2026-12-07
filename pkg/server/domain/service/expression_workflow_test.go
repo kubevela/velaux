@@ -48,7 +48,7 @@ func workflowCheckService() *expressionServiceImpl {
 			"message":{"type":"string"}}}`},
 	}
 	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).WithObjects(def, cm).Build()
-	return &expressionServiceImpl{enabled: true, KubeClient: cli, DefinitionService: &definitionServiceImpl{KubeClient: cli}}
+	return &expressionServiceImpl{enabled: true, KubeClient: cli, ServerKubeClient: cli, DefinitionService: &definitionServiceImpl{KubeClient: cli, ServerKubeClient: cli}}
 }
 
 func notify(name string, properties apisv1.Properties) apisv1.WorkflowStepBase {

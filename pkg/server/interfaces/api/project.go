@@ -25,6 +25,7 @@ import (
 
 	pkgconfig "github.com/oam-dev/kubevela/pkg/config"
 
+	"github.com/kubevela/velaux/pkg/server/domain/model"
 	"github.com/kubevela/velaux/pkg/server/domain/service"
 	apis "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
 	"github.com/kubevela/velaux/pkg/server/utils"
@@ -41,6 +42,8 @@ type project struct {
 	ContextService     service.ContextService     `inject:""`
 	RBACService        service.RBACService        `inject:""`
 	ReportService      service.ReportService      `inject:""`
+	// PermissionSetService answers which permission sets apply in a project.
+	PermissionSetService service.PermissionSetService `inject:""`
 }
 
 // NewProject new project
@@ -222,10 +225,18 @@ func (n *project) GetWebServiceRoute() *restful.WebService {
 		Returns(200, "OK", []apis.PermissionBase{}).
 		Writes([]apis.PermissionBase{}))
 
+	ws.Route(ws.GET("/{projectName}/permission_sets").To(n.projectGrants).
+		Doc("the permission set grants that apply in a project: its own and those in every project").
+		Metadata(restfulspec.KeyOpenAPITags, []string{"permissionSets"}).
+		Filter(n.RbacService.CheckPerm("project/permissionSet", "list")).
+		Param(ws.PathParameter("projectName", "identifier of the project").DataType("string").Required(true)).
+		Returns(200, "OK", apis.ListGrantsResponse{}).
+		Writes(apis.ListGrantsResponse{}))
+
 	ws.Route(ws.GET("/{projectName}/config_templates").To(n.getConfigTemplates).
 		Doc("get the templates which are in a project").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
-		Filter(n.RbacService.CheckPerm("project/config", "list")).
+		Filter(templateCheck(n.RbacService, "project/", "list")).
 		Param(ws.PathParameter("projectName", "identifier of the project").DataType("string").Required(true)).
 		Param(ws.QueryParameter("namespace", "the namespace of the template").DataType("string").Required(true)).
 		Returns(200, "OK", apis.ListConfigTemplateResponse{}).
@@ -236,7 +247,7 @@ func (n *project) GetWebServiceRoute() *restful.WebService {
 		Doc("Detail a template").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
 		Operation("getConfigTemplateByTemplateName").
-		Filter(n.RbacService.CheckPerm("project/config", "detail")).
+		Filter(templateCheck(n.RbacService, "project/", "detail")).
 		Param(ws.PathParameter("projectName", "identifier of the project").DataType("string").Required(true)).
 		Param(ws.PathParameter("templateName", "identifier of the config template").DataType("string")).
 		Param(ws.QueryParameter("namespace", "the name of the namespace").DataType("string")).
@@ -855,6 +866,10 @@ func (n *project) detailConfig(req *restful.Request, res *restful.Response) {
 		bcode.ReturnError(req, res, err)
 		return
 	}
+	if err := withoutValuesUnlessRead(req, n.RbacService, "project/config", config); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
 	err = res.WriteEntity(config)
 	if err != nil {
 		bcode.ReturnError(req, res, err)
@@ -974,6 +989,23 @@ func (n *project) runReport(req *restful.Request, res *restful.Response) {
 	user, _ := req.Request.Context().Value(&apis.CtxKeyUser).(string)
 	klog.InfoS("report run", "user", pkgUtils.Sanitize(user), "project", pkgUtils.Sanitize(projectName), "report", pkgUtils.Sanitize(reportID), "scope", result.Report.Scope, "parameters", len(run.Parameters), "rows", len(result.Rows))
 	if err := res.WriteEntity(result); err != nil {
+		bcode.ReturnError(req, res, err)
+	}
+}
+
+func (n *project) projectGrants(req *restful.Request, res *restful.Response) {
+	ctx := req.Request.Context()
+	own, err := n.PermissionSetService.ListGrants(ctx, "", req.PathParameter("projectName"))
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	everywhere, err := n.PermissionSetService.ListGrants(ctx, "", model.AllProjects)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(apis.ListGrantsResponse{Grants: append(own, everywhere...)}); err != nil {
 		bcode.ReturnError(req, res, err)
 	}
 }

@@ -12,12 +12,14 @@ import { Chip } from '../../components/ResourceCard';
 import Permission from '../../components/Permission';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Translation } from '../../components/Translation';
-import type { NameAlias, RolesBase, User } from '@velaux/data';
+import i18n from '../../i18n';
+import type { CallLimit, NameAlias, RolesBase, User } from '@velaux/data';
 import { momentDate } from '../../utils/common';
 import { locale } from '../../utils/locale';
 
 import CreateUser from './components/CreateUser';
 import ResetPassword from './components/ResetPassword';
+import { userGroups } from '../PlatformSetting/components/Scim/scim';
 import SelectSearch from './components/SelectSearch';
 
 import './index.less';
@@ -265,17 +267,46 @@ class Users extends Component<Props, State> {
         key: 'name',
         title: <Translation>Name</Translation>,
         dataIndex: 'name',
-        cell: (v: string) => {
-          return <span>{v}</span>;
-        },
-      },
-      {
-        key: 'alias',
-        title: <Translation>Alias</Translation>,
-        dataIndex: 'alias',
-        cell: (v: string) => {
-          return <span>{v}</span>;
-        },
+        cell: (v: string, i: number, record: User) => (
+          <span>
+            {record.alias ? (
+              <span className="user-name">
+                {record.alias}
+                <span className="user-id">{v}</span>
+              </span>
+            ) : (
+              v
+            )}
+            {record.service && (
+              <span style={{ marginLeft: 8 }}>
+                <StatusBadge
+                  tone="neutral"
+                  label={record.fromPortal ? 'Service account, Global Portal' : 'Service account'}
+                  title={
+                    record.fromPortal
+                      ? i18n
+                          .t(
+                            "Made for the Global Portal's service account of this name. Grant it project roles to let its keys work here."
+                          )
+                          .toString()
+                      : undefined
+                  }
+                />
+              </span>
+            )}
+            {record.provisioned && (
+              <span style={{ marginLeft: 8 }}>
+                <StatusBadge
+                  tone="neutral"
+                  label="Provisioned"
+                  title={i18n
+                    .t('Managed by your identity provider over SCIM, which disables them and sets their groups.')
+                    .toString()}
+                />
+              </span>
+            )}
+          </span>
+        ),
       },
       {
         key: 'roles',
@@ -290,6 +321,32 @@ class Users extends Component<Props, State> {
             </span>
           );
         },
+      },
+      {
+        key: 'groups',
+        title: <Translation>Groups</Translation>,
+        dataIndex: 'name',
+        cell: (_: string, __: number, record: User) => (
+          <span className="role-chips">
+            {userGroups(record).map((g) => (
+              <span
+                key={g.name}
+                title={
+                  g.from === 'scim'
+                    ? i18n.t('From SCIM').toString()
+                    : g.from === 'both'
+                    ? i18n.t('From SCIM and the last sign-in').toString()
+                    : i18n.t('From the last sign-in').toString()
+                }
+              >
+                <Chip>
+                  {g.name}
+                  {g.from !== 'sign-in' && <span className="group-from-scim"> SCIM</span>}
+                </Chip>
+              </span>
+            ))}
+          </span>
+        ),
       },
       {
         key: 'status',
@@ -319,6 +376,20 @@ class Users extends Component<Props, State> {
         },
       },
       {
+        key: 'signIn',
+        title: <Translation>Sign-in</Translation>,
+        dataIndex: 'signIn',
+        cell: (v?: string) => {
+          if (v?.startsWith('sso:')) {
+            return <span>SSO ({v.slice(4)})</span>;
+          }
+          if (v === 'password') {
+            return <Translation>Password</Translation>;
+          }
+          return '';
+        },
+      },
+      {
         key: 'lastLoginTime',
         title: <Translation>LastLoginTime</Translation>,
         dataIndex: 'lastLoginTime',
@@ -330,13 +401,30 @@ class Users extends Component<Props, State> {
         },
       },
       {
+        key: 'callLimit',
+        title: <Translation>Call limit</Translation>,
+        dataIndex: 'callLimit',
+        cell: (v: CallLimit | undefined) => {
+          if (!v) {
+            return <span style={{ color: '#8a94a6' }}>{i18n.t("The server's").toString()}</span>;
+          }
+          return v.perSecond > 0 ? (
+            <span>
+              {v.perSecond}/s, {i18n.t('burst').toString()} {v.burst}
+            </span>
+          ) : (
+            <span>{i18n.t('No limit').toString()}</span>
+          );
+        },
+      },
+      {
         key: 'operation',
         title: <Translation>Actions</Translation>,
         dataIndex: 'operation',
         cell: (v: string, i: number, record: User) => {
           return (
             <Fragment>
-              <If condition={!this.state.dex}>
+              <If condition={!this.state.dex && !record.service}>
                 <Permission request={{ resource: `user:${record.name}`, action: 'update' }} project={''}>
                   <RowAction
                     icon={<AiOutlineKey />}

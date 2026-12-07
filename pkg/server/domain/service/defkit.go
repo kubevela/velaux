@@ -46,6 +46,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	"github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
@@ -367,7 +368,7 @@ func (s *defkitServiceImpl) adopt(ctx context.Context, app *v1beta1.Application,
 func (s *defkitServiceImpl) ListRepositories(ctx context.Context) (*apisv1.ListDefKitRepositoriesResponse, error) {
 	resp := &apisv1.ListDefKitRepositoriesResponse{Repositories: []*apisv1.DefKitRepository{}}
 	cm := &corev1.ConfigMap{}
-	if err := s.KubeClient.Get(ctx, client.ObjectKey{Namespace: defkitRenderNamespace, Name: defkitSettingsConfigMap}, cm); err != nil {
+	if err := s.KubeClient.Get(utils.AsVelaUXAdmin(ctx), client.ObjectKey{Namespace: defkitRenderNamespace, Name: defkitSettingsConfigMap}, cm); err != nil {
 		if apierrors.IsNotFound(err) {
 			return resp, nil
 		}
@@ -498,10 +499,10 @@ func (s *defkitServiceImpl) moduleApplication(ctx context.Context, app *v1beta1.
 
 // renderFor is the newest render ConfigMap of the Application's current
 // source: a ConfigMap records the source it was rendered from, its repository
-// address without credentials.
+// address without credentials. The render Job's records are read by VelaUX itself.
 func (s *defkitServiceImpl) renderFor(ctx context.Context, app *v1beta1.Application) (*corev1.ConfigMap, error) {
 	cms := &corev1.ConfigMapList{}
-	if err := s.KubeClient.List(ctx, cms, client.InNamespace(defkitRenderNamespace), client.MatchingLabels{defkitModuleLabel: app.Name}); err != nil {
+	if err := s.KubeClient.List(utils.AsVelaUXAdmin(ctx), cms, client.InNamespace(defkitRenderNamespace), client.MatchingLabels{defkitModuleLabel: app.Name}); err != nil {
 		return nil, fmt.Errorf("read the module's renders: %w", err)
 	}
 	want := defkitSourceOf(app)

@@ -45,6 +45,8 @@ export interface Config {
   template: NamespacedName;
   templateAlias?: string;
   sensitive: boolean;
+  // project is the project the config was read in; empty for a global read.
+  project?: string;
   properties?: Record<string, any>;
   shared: boolean;
   targets?: TargetClusterStatus[];

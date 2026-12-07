@@ -160,3 +160,72 @@ func TestUpgradeGivesBuiltinRolesTheirManagement(t *testing.T) {
 		assert.Contains(t, perms, "definition-management")
 	})
 }
+
+// Config values need properties, which detail does not cover; the built-in
+// Config View, on the platform and in each project, gains it so its holders
+// read values as before. Custom permissions are left as written.
+func TestUpgradeKeepsConfigViewReadingValues(t *testing.T) {
+	ctx := context.Background()
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).Build()
+	store, err := kubeapi.New(ctx, datastore.Config{Database: "kubevela"}, cli)
+	require.NoError(t, err)
+	for _, e := range []datastore.Entity{
+		&model.Project{Name: "shop"},
+		&model.Permission{Name: permConfigView, Resources: []string{"config:*/*"}, Actions: []string{"detail", "list"}},
+		&model.Permission{Name: permConfigView, Project: "shop", Resources: []string{"project:shop/config:*"}, Actions: []string{"detail", "list"}},
+		&model.Permission{Name: permConfigView, Project: "lister", Resources: []string{"project:lister/config:*"}, Actions: []string{"list"}},
+		&model.Permission{Name: "my-configs", Project: "shop", Resources: []string{"project:shop/config:*"}, Actions: []string{"detail", "list"}},
+	} {
+		require.NoError(t, store.Add(ctx, e))
+	}
+	require.NoError(t, (&rbacServiceImpl{Store: store}).migratePermissions(ctx))
+	actions := func(project, name string) []string {
+		p := &model.Permission{Name: name, Project: project}
+		require.NoError(t, store.Get(ctx, p))
+		return p.Actions
+	}
+	assert.Equal(t, []string{"detail", "list", "properties"}, actions("", permConfigView))
+	assert.Equal(t, []string{"detail", "list", "properties"}, actions("shop", permConfigView))
+	assert.Equal(t, []string{"list"}, actions("lister", permConfigView), "a Config View narrowed to listing never read values")
+	assert.Equal(t, []string{"detail", "list"}, actions("shop", "my-configs"), "a custom permission is left as written")
+
+	for _, temp := range append(append([]*model.PermissionTemplate{}, defaultProjectPermissionTemplate...), defaultPlatformPermission...) {
+		if temp.Name == permConfigView {
+			assert.Contains(t, temp.Actions, actionProperties, "a new %s Config View reads values", temp.Scope)
+		}
+	}
+}
+
+// Role Management, on the platform and in each project, manages permission
+// sets too, so whoever manages a project's roles may grant sets in it.
+func TestUpgradeLetsRoleManagementGrantSets(t *testing.T) {
+	ctx := context.Background()
+	cli := fake.NewClientBuilder().WithScheme(common2.Scheme).Build()
+	store, err := kubeapi.New(ctx, datastore.Config{Database: "kubevela"}, cli)
+	require.NoError(t, err)
+	for _, e := range []datastore.Entity{
+		&model.Project{Name: "shop"},
+		&model.Permission{Name: "role-management", Resources: []string{"role:*", "permission:*"}, Actions: []string{"*"}},
+		&model.Permission{Name: "role-management", Project: "shop", Resources: []string{"project:shop/role:*", "project:shop/projectUser:*", "project:shop/permission:*"}, Actions: []string{"*"}},
+	} {
+		require.NoError(t, store.Add(ctx, e))
+	}
+	require.NoError(t, (&rbacServiceImpl{Store: store}).migratePermissions(ctx))
+	resources := func(project string) []string {
+		p := &model.Permission{Name: "role-management", Project: project}
+		require.NoError(t, store.Get(ctx, p))
+		return p.Resources
+	}
+	assert.Contains(t, resources(""), "permissionSet:*")
+	assert.Contains(t, resources("shop"), "project:shop/permissionSet:*")
+
+	for _, temp := range append(append([]*model.PermissionTemplate{}, defaultProjectPermissionTemplate...), defaultPlatformPermission...) {
+		if temp.Name == "role-management" {
+			want := "permissionSet:*"
+			if temp.Scope == permissionScopeProject {
+				want = "project:{projectName}/permissionSet:*"
+			}
+			assert.Contains(t, temp.Resources, want, "a new %s Role Management", temp.Scope)
+		}
+	}
+}

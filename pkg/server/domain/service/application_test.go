@@ -213,6 +213,12 @@ var _ = Describe("Test application service function", Ordered, func() {
 		appModel, err = appService.GetApplication(ctx, testApp)
 		Expect(err).Should(BeNil())
 		Expect(appService.ListSources(ctx, appModel)).Should(HaveLen(1))
+		one, err := appService.DetailSource(ctx, appModel, "db")
+		Expect(err).Should(BeNil())
+		Expect(one.Type).Should(Equal("db-lookup"))
+		Expect(one.Properties.Properties()).Should(Equal(map[string]interface{}{"secret": "db-creds"}))
+		_, err = appService.DetailSource(ctx, appModel, "missing")
+		Expect(err).Should(Equal(bcode.ErrApplicationSourceNotExist))
 
 		live := true
 		updated, err := appService.UpdateSource(ctx, appModel, "db", v1.UpdateSourceRequest{Type: "db-lookup", Properties: `{"secret":"other"}`, AutoUpdate: &live})
@@ -892,6 +898,47 @@ var _ = Describe("Test application component service function", func() {
 		Expect(comp.Traits[1].Properties.JSON()).Should(BeEquivalentTo(`{"domain":"www.test1.com"}`))
 		Expect(comp.Traits[1].Alias).Should(BeEquivalentTo(alias))
 		Expect(comp.Traits[1].Description).Should(BeEquivalentTo(description))
+	})
+
+	It("Test reading a component's traits", func() {
+		appModel, err := appService.GetApplication(context.TODO(), testApp)
+		Expect(err).Should(BeNil())
+		traits, err := appService.ListApplicationTraits(context.TODO(), appModel, "test2")
+		Expect(err).Should(BeNil())
+		Expect(traits).Should(HaveLen(2))
+		Expect(traits[1].Type).Should(Equal("Ingress"))
+		Expect(traits[1].Properties.JSON()).Should(Equal(`{"domain":"www.test1.com"}`))
+
+		trait, err := appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "Ingress")
+		Expect(err).Should(BeNil())
+		Expect(trait.Alias).Should(Equal("newAlias"))
+		_, err = appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "missing")
+		Expect(err).Should(Equal(bcode.ErrTraitNotExist))
+		_, err = appService.ListApplicationTraits(context.TODO(), appModel, "missing")
+		Expect(err).Should(Equal(bcode.ErrApplicationComponentNotExist))
+	})
+
+	It("Test a crate's trait is addressed by its key", func() {
+		appModel, err := appService.GetApplication(context.TODO(), testApp)
+		Expect(err).Should(BeNil())
+		comp := &model.ApplicationComponent{Name: "test2"}
+		_, err = appService.CreateApplicationTrait(context.TODO(), appModel, comp, v1.CreateApplicationTraitRequest{
+			Type: "kserve/v1alpha1/autoscale@v2", Properties: `{"max":3}`,
+		})
+		Expect(err).Should(BeNil())
+		// The routes take a trait by a key with no slash: its object's name and pin.
+		trait, err := appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "kserve-v1alpha1-autoscale@v2")
+		Expect(err).Should(BeNil())
+		Expect(trait.Type).Should(Equal("kserve/v1alpha1/autoscale@v2"))
+		res, err := appService.UpdateApplicationTrait(context.TODO(), appModel, comp, "kserve-v1alpha1-autoscale@v2", v1.UpdateApplicationTraitRequest{Properties: `{"max":5}`})
+		Expect(err).Should(BeNil())
+		Expect(res.Properties.JSON()).Should(Equal(`{"max":5}`))
+		trait, err = appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "kserve-v1alpha1-autoscale@v2")
+		Expect(err).Should(BeNil())
+		Expect(trait.Type).Should(Equal("kserve/v1alpha1/autoscale@v2"), "an update keeps the type, not the key it was found by")
+		Expect(appService.DeleteApplicationTrait(context.TODO(), appModel, comp, "kserve-v1alpha1-autoscale@v2")).Should(BeNil())
+		_, err = appService.DetailApplicationTrait(context.TODO(), appModel, "test2", "kserve-v1alpha1-autoscale@v2")
+		Expect(err).Should(Equal(bcode.ErrTraitNotExist))
 	})
 
 	It("Test update a not exist", func() {

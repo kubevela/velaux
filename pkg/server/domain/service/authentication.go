@@ -26,12 +26,14 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/coreos/go-oidc"
 	"github.com/form3tech-oss/jwt-go"
 	"golang.org/x/oauth2"
+	"google.golang.org/protobuf/encoding/protowire"
 	corev1 "k8s.io/api/core/v1"
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -80,6 +82,8 @@ type AuthenticationService interface {
 	Logout(ctx context.Context, username string) error
 	GetDexConfig(ctx context.Context) (*apisv1.DexConfigResponse, error)
 	GetLoginType(ctx context.Context) (*apisv1.GetLoginTypeResponse, error)
+	// SessionAllowed refuses a password session an admin has ended.
+	SessionAllowed(ctx context.Context, claims *model.CustomClaims) error
 }
 
 type authenticationServiceImpl struct {
@@ -89,6 +93,9 @@ type authenticationServiceImpl struct {
 	GroupMappingService GroupMappingService `inject:""`
 	Store               datastore.DataStore `inject:"datastore"`
 	KubeClient          client.Client       `inject:"kubeClient"`
+	// PortalIdentityService keeps sign-ins, so a portal can prove to hubs who
+	// it is calling for.
+	PortalIdentityService PortalIdentityService `inject:""`
 }
 
 // NewAuthenticationService new authentication service
@@ -98,14 +105,72 @@ func NewAuthenticationService() AuthenticationService {
 
 type authHandler interface {
 	login(ctx context.Context) (*apisv1.UserBase, error)
+	// via is how the user signed in, model.SignInPassword or model.SignInSSO.
+	via() string
+}
+
+// dexClaims are what VelaUX reads from a Dex ID token.
+type dexClaims struct {
+	Email string `json:"email"`
+	// Name is the user's full name, for display.
+	Name string `json:"name"`
+	// Sub identifies the user at Dex, with the connector they signed in through.
+	Sub string `json:"sub"`
+	// Groups are the OIDC groups the user belongs to, typically provided by Dex.
+	Groups []string `json:"groups"`
+}
+
+// dexPasswordConnector is the connector Dex names its own password database.
+const dexPasswordConnector = "local"
+
+// dexConnector is the connector a Dex subject names, or "" for one it cannot
+// read. Dex's subject is a base64 protobuf: field 1 the user's ID at the
+// connector, field 2 the connector's ID.
+func dexConnector(sub string) string {
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(sub, "="))
+	if err != nil {
+		return ""
+	}
+	for len(raw) > 0 {
+		field, wire, n := protowire.ConsumeTag(raw)
+		if n < 0 || wire != protowire.BytesType {
+			return ""
+		}
+		raw = raw[n:]
+		value, n := protowire.ConsumeBytes(raw)
+		if n < 0 {
+			return ""
+		}
+		if field == 2 {
+			return string(value)
+		}
+		raw = raw[n:]
+	}
+	return ""
+}
+
+// signInFrom is how a sign-in through connector counts.
+func signInFrom(connector string) string {
+	if connector == "" || connector == dexPasswordConnector {
+		return model.SignInPassword
+	}
+	return "sso:" + connector
 }
 
 type dexHandlerImpl struct {
-	idToken             *oidc.IDToken
+	claims dexClaims
+	// token is what the login provider gave for the sign-in.
+	token               *oauth2.Token
 	Store               datastore.DataStore
 	projectService      ProjectService
 	systemInfoService   SystemInfoService
 	groupMappingService GroupMappingService
+	defaultProject      defaultProjectMaker
+}
+
+// defaultProjectMaker makes the default project, target and env for an admin.
+type defaultProjectMaker interface {
+	InitDefaultProjectEnvTarget(ctx context.Context, defaultNamespace string, adminUser string) error
 }
 
 type localHandlerImpl struct {
@@ -145,13 +210,22 @@ func (a *authenticationServiceImpl) newDexHandler(ctx context.Context, req apisv
 	if err != nil {
 		return nil, err
 	}
-	return &dexHandlerImpl{
-		idToken:             idToken,
+	var claims dexClaims
+	if err := idToken.Claims(&claims); err != nil {
+		return nil, err
+	}
+	h := &dexHandlerImpl{
+		claims:              claims,
+		token:               token,
 		Store:               a.Store,
 		projectService:      a.ProjectService,
 		systemInfoService:   a.SysService,
 		groupMappingService: a.GroupMappingService,
-	}, nil
+	}
+	if maker, ok := a.UserService.(defaultProjectMaker); ok {
+		h.defaultProject = maker
+	}
+	return h, nil
 }
 
 func (a *authenticationServiceImpl) newLocalHandler(req apisv1.LoginRequest) (*localHandlerImpl, error) {
@@ -194,13 +268,24 @@ func (a *authenticationServiceImpl) Login(ctx context.Context, loginReq apisv1.L
 		return nil, err
 	}
 	if userBase.Disabled {
-		return nil, bcode.ErrUserAlreadyDisabled
+		return nil, bcode.ErrUserDisabled
+	}
+	if userBase.Service {
+		return nil, bcode.ErrServiceAccountSignIn
+	}
+	if dex, ok := handler.(*dexHandlerImpl); ok && a.PortalIdentityService != nil {
+		if err := a.PortalIdentityService.KeepLogin(ctx, userBase.Name, dex.token); err != nil {
+			klog.Warningf("keeping %q's sign-in for reading hubs: %s", userBase.Name, err.Error())
+		}
+	}
+	if sysInfo.SSOOnly && handler.via() == model.SignInPassword {
+		return nil, bcode.ErrPasswordSignInOff
 	}
 	user, err := a.UserService.GetUser(ctx, userBase.Name)
 	if err != nil {
 		return nil, err
 	}
-	accessToken, refreshToken, err := a.issueTokens(user)
+	accessToken, refreshToken, err := a.issueTokens(user, session{via: handler.via(), signedInAt: time.Now().Unix()})
 	if err != nil {
 		return nil, err
 	}
@@ -211,17 +296,35 @@ func (a *authenticationServiceImpl) Login(ctx context.Context, loginReq apisv1.L
 	}, nil
 }
 
-func (a *authenticationServiceImpl) issueTokens(user *model.User) (accessToken, refreshToken string, err error) {
-	if accessToken, err = a.generateJWTToken(user, GrantTypeAccess, time.Hour); err != nil {
+func (a *authenticationServiceImpl) SessionAllowed(ctx context.Context, claims *model.CustomClaims) error {
+	info, err := a.SysService.Get(ctx)
+	if err != nil {
+		return err
+	}
+	if info.SSOOnly && claims.SignedInVia() == model.SignInPassword && claims.SignInTime() < info.PasswordSessionsEndedAt {
+		return bcode.ErrPasswordSessionEnded
+	}
+	return nil
+}
+
+// session is how and when a session signed in, carried by each of its tokens.
+type session struct {
+	via        string
+	signedInAt int64
+}
+
+// issueTokens issues an access and a refresh token for a session of user.
+func (a *authenticationServiceImpl) issueTokens(user *model.User, s session) (accessToken, refreshToken string, err error) {
+	if accessToken, err = a.generateJWTToken(user, GrantTypeAccess, time.Hour, s); err != nil {
 		return "", "", err
 	}
-	if refreshToken, err = a.generateJWTToken(user, GrantTypeRefresh, time.Hour*24); err != nil {
+	if refreshToken, err = a.generateJWTToken(user, GrantTypeRefresh, time.Hour*24, s); err != nil {
 		return "", "", err
 	}
 	return accessToken, refreshToken, nil
 }
 
-func (a *authenticationServiceImpl) generateJWTToken(user *model.User, grantType string, expireDuration time.Duration) (string, error) {
+func (a *authenticationServiceImpl) generateJWTToken(user *model.User, grantType string, expireDuration time.Duration, s session) (string, error) {
 	now := time.Now()
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
@@ -237,6 +340,8 @@ func (a *authenticationServiceImpl) generateJWTToken(user *model.User, grantType
 		},
 		Username:   user.Name,
 		GrantType:  grantType,
+		Via:        s.via,
+		SignedInAt: s.signedInAt,
 		Generation: user.TokenGeneration,
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -245,7 +350,7 @@ func (a *authenticationServiceImpl) generateJWTToken(user *model.User, grantType
 
 // ValidateToken returns the claims of a token of the given grant type and the user it was issued
 // to. A token is accepted only while its user exists, is enabled and is at the generation the
-// token was issued at.
+// token was issued at; a disabled user is told so.
 func (a *authenticationServiceImpl) ValidateToken(ctx context.Context, token, grantType string) (*model.CustomClaims, *model.User, error) {
 	claims, err := ParseToken(token)
 	if err != nil {
@@ -264,7 +369,10 @@ func (a *authenticationServiceImpl) ValidateToken(ctx context.Context, token, gr
 		}
 		return nil, nil, err
 	}
-	if user.Disabled || claims.Generation != user.TokenGeneration {
+	if user.Disabled {
+		return nil, nil, bcode.ErrUserDisabled
+	}
+	if claims.Generation != user.TokenGeneration {
 		return nil, nil, bcode.ErrSessionEnded
 	}
 	return claims, user, nil
@@ -272,14 +380,17 @@ func (a *authenticationServiceImpl) ValidateToken(ctx context.Context, token, gr
 
 // RefreshToken issues a new access token and refresh token for a valid refresh token.
 func (a *authenticationServiceImpl) RefreshToken(ctx context.Context, refreshToken string) (*apisv1.RefreshTokenResponse, error) {
-	_, user, err := a.ValidateToken(ctx, refreshToken, GrantTypeRefresh)
+	claim, user, err := a.ValidateToken(ctx, refreshToken, GrantTypeRefresh)
 	if err != nil {
 		if errors.Is(err, bcode.ErrTokenExpired) {
 			return nil, bcode.ErrRefreshTokenExpired
 		}
 		return nil, err
 	}
-	accessToken, newRefreshToken, err := a.issueTokens(user)
+	if err := a.SessionAllowed(ctx, claim); err != nil {
+		return nil, err
+	}
+	accessToken, newRefreshToken, err := a.issueTokens(user, session{via: claim.SignedInVia(), signedInAt: claim.SignInTime()})
 	if err != nil {
 		return nil, err
 	}
@@ -339,6 +450,7 @@ func (a *authenticationServiceImpl) GetDexConfig(ctx context.Context) (*apisv1.D
 }
 
 func generateDexConfig(ctx context.Context, kubeClient client.Client, update *model.UpdateDexConfig) error {
+	ctx = apiutils.AsVelaUXAdmin(ctx)
 	secret, err := initDexConfig(ctx, kubeClient, update.VelaAddress)
 	if err != nil {
 		return err
@@ -354,7 +466,11 @@ func generateDexConfig(ctx context.Context, kubeClient client.Client, update *mo
 	if update.Connectors != nil {
 		dexConfig.Connectors = update.Connectors
 	}
-	if len(update.StaticPasswords) > 0 {
+	switch {
+	case update.PasswordSignIn != nil:
+		dexConfig.EnablePasswordDB = *update.PasswordSignIn
+		dexConfig.StaticPasswords = update.StaticPasswords
+	case len(update.StaticPasswords) > 0:
 		dexConfig.StaticPasswords = update.StaticPasswords
 	}
 	// This is the title that the dex login page.
@@ -404,6 +520,7 @@ func (a *authenticationServiceImpl) Init(ctx context.Context) error {
 }
 
 func (a *authenticationServiceImpl) replaceLegacyDexClientSecret(ctx context.Context) error {
+	ctx = apiutils.AsVelaUXAdmin(ctx)
 	secret := &corev1.Secret{}
 	if err := a.KubeClient.Get(ctx, types.NamespacedName{Name: dexConfigName, Namespace: velatypes.DefaultKubeVelaNS}, secret); err != nil {
 		return client.IgnoreNotFound(err)
@@ -433,6 +550,7 @@ func (a *authenticationServiceImpl) replaceLegacyDexClientSecret(ctx context.Con
 }
 
 func initDexConfig(ctx context.Context, kubeClient client.Client, velaAddress string) (*corev1.Secret, error) {
+	ctx = apiutils.AsVelaUXAdmin(ctx)
 	clientSecret, err := newDexClientSecret()
 	if err != nil {
 		return nil, err
@@ -489,6 +607,7 @@ func initDexConfig(ctx context.Context, kubeClient client.Client, velaAddress st
 }
 
 func restartDex(ctx context.Context, kubeClient client.Client) error {
+	ctx = apiutils.AsVelaUXAdmin(ctx)
 	dexApp := &v1beta1.Application{}
 	if err := kubeClient.Get(ctx, types.NamespacedName{
 		Name:      dexAddonName,
@@ -525,6 +644,7 @@ func restartDex(ctx context.Context, kubeClient client.Client) error {
 }
 
 func getDexConfig(ctx context.Context, kubeClient client.Client) (*model.DexConfig, error) {
+	ctx = apiutils.AsVelaUXAdmin(ctx)
 	dexConfigSecret := &corev1.Secret{}
 	if err := kubeClient.Get(ctx, types.NamespacedName{
 		Name:      dexConfigName,
@@ -577,18 +697,8 @@ func getUserName(sub string) string {
 }
 
 func (d *dexHandlerImpl) login(ctx context.Context) (*apisv1.UserBase, error) {
-	var claims struct {
-		Email string `json:"email"`
-		// Name End-User's full name in displayable form including all name parts, possibly including titles and suffixes, ordered according to the End-User's locale and preferences.
-		Name string `json:"name"`
-		// Subject - Identifier for the End-User at the Issuer.
-		Sub string `json:"sub"`
-		// Groups are the OIDC groups the user belongs to, typically provided by Dex.
-		Groups []string `json:"groups"`
-	}
-	if err := d.idToken.Claims(&claims); err != nil {
-		return nil, err
-	}
+	claims := d.claims
+	signIn := signInFrom(dexConnector(claims.Sub))
 	var users []datastore.Entity
 	var err error
 	if claims.Email != "" {
@@ -606,11 +716,32 @@ func (d *dexHandlerImpl) login(ctx context.Context) (*apisv1.UserBase, error) {
 			return nil, err
 		}
 	}
+	var groupRoles []string
+	groupRolesMapped := false
+	if d.groupMappingService != nil {
+		if groupRoles, groupRolesMapped, err = d.groupMappingService.PlatformRolesFor(ctx, claims.Groups); err != nil {
+			klog.Errorf("failed to read the platform roles groups grant: %s", err.Error())
+			groupRolesMapped = false
+		}
+	}
 	var userBase *apisv1.UserBase
+	groups := claims.Groups
 	if len(users) > 0 {
 		u := users[0].(*model.User)
 		u.LastLoginTime = time.Now()
 		u.DexSub = claims.Sub
+		u.SignIn = signIn
+		u.SetSignInGroups(claims.Groups)
+		if len(u.ScimGroups) > 0 && d.groupMappingService != nil {
+			groups = u.Groups
+			if groupRoles, groupRolesMapped, err = d.groupMappingService.PlatformRolesFor(ctx, groups); err != nil {
+				klog.Errorf("failed to read the platform roles groups grant: %s", err.Error())
+				groupRolesMapped = false
+			}
+		}
+		if groupRolesMapped {
+			syncGroupPlatformRoles(u, groupRoles)
+		}
 		if err := d.Store.Put(ctx, u); err != nil {
 			return nil, err
 		}
@@ -624,11 +755,16 @@ func (d *dexHandlerImpl) login(ctx context.Context) (*apisv1.UserBase, error) {
 			Email:         claims.Email,
 			Name:          getUserName(claims.Sub),
 			DexSub:        claims.Sub,
+			SignIn:        signIn,
 			Alias:         claims.Name,
 			LastLoginTime: time.Now(),
 		}
+		user.SetSignInGroups(claims.Groups)
 		if systemInfo != nil {
 			user.UserRoles = systemInfo.DexUserDefaultPlatformRoles
+		}
+		if groupRolesMapped {
+			syncGroupPlatformRoles(user, groupRoles)
 		}
 		if err := d.Store.Add(ctx, user); err != nil {
 			klog.Errorf("failed to save the user from the dex: %s", err.Error())
@@ -648,15 +784,35 @@ func (d *dexHandlerImpl) login(ctx context.Context) (*apisv1.UserBase, error) {
 		userBase = convertUserBase(user)
 	}
 
-	// Sync group-based project/role mappings from the velaux-rbac-cm ConfigMap
-	if d.groupMappingService != nil && len(claims.Groups) > 0 {
-		if err := d.groupMappingService.SyncUserGroupMappings(ctx, userBase.Name, claims.Groups); err != nil {
+	if groupRolesMapped && slices.Contains(groupRoles, AdminRole) {
+		d.ensureDefaultProject(ctx, userBase.Name)
+	}
+
+	// Sync group-based project/role mappings from the group mapping ConfigMap
+	if d.groupMappingService != nil {
+		if err := d.groupMappingService.SyncUserGroupMappings(ctx, userBase.Name, groups); err != nil {
 			klog.Errorf("failed to sync group mappings for user %s: %s", userBase.Name, err.Error())
 			// Don't fail login on group mapping sync errors
 		}
 	}
 
 	return userBase, nil
+}
+
+// ensureDefaultProject gives an admin from the identity provider the default
+// project, target and env while there is no project at all, as the setup page
+// gives the first admin.
+func (d *dexHandlerImpl) ensureDefaultProject(ctx context.Context, admin string) {
+	if d.defaultProject == nil {
+		return
+	}
+	count, err := d.Store.Count(ctx, &model.Project{}, nil)
+	if err == nil && count == 0 {
+		err = d.defaultProject.InitDefaultProjectEnvTarget(ctx, model.DefaultInitNamespace, admin)
+	}
+	if err != nil {
+		klog.Errorf("failed to make the default project for %s: %s", admin, err.Error())
+	}
 }
 
 func (l *localHandlerImpl) login(ctx context.Context) (*apisv1.UserBase, error) {
@@ -667,12 +823,16 @@ func (l *localHandlerImpl) login(ctx context.Context) (*apisv1.UserBase, error) 
 		}
 		return nil, err
 	}
+	if user.Service {
+		return nil, bcode.ErrServiceAccountSignIn
+	}
 	if err := compareHashWithPassword(user.Password, l.password); err != nil {
 		return nil, err
 	}
 	if user.Disabled {
-		return nil, bcode.ErrUserAlreadyDisabled
+		return nil, bcode.ErrUserDisabled
 	}
+	user.SignIn = model.SignInPassword
 	if err := l.userService.UpdateUserLoginTime(ctx, user); err != nil {
 		return nil, err
 	}
@@ -695,4 +855,15 @@ var InitTestAdmin = func(us UserService) (bool, error) {
 		Name:     FakeAdminName,
 	})
 	return initResp.Success, err
+}
+
+func (d *dexHandlerImpl) via() string {
+	if signInFrom(dexConnector(d.claims.Sub)) == model.SignInPassword {
+		return model.SignInPassword
+	}
+	return model.SignInSSO
+}
+
+func (l *localHandlerImpl) via() string {
+	return model.SignInPassword
 }

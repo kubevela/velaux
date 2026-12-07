@@ -1,4 +1,4 @@
-import { Grid, Form, Input, Field, Button, Message, Select } from '@alifd/next';
+import { Grid, Form, Input, Field, Button, Message, NumberPicker, Radio, Select } from '@alifd/next';
 import React from 'react';
 
 import { createUser, updateUser } from '../../../../api/users';
@@ -36,7 +36,7 @@ class CreateUser extends React.Component<Props, State> {
   componentDidMount() {
     const { isEditUser, editUser } = this.props;
     if (isEditUser && editUser) {
-      const { alias, createTime, email, lastLoginTime, password, name, roles } = editUser;
+      const { alias, createTime, email, lastLoginTime, password, name, roles, callLimit } = editUser;
       const rolesName = roles?.map((item) => {
         return item.name;
       });
@@ -48,6 +48,9 @@ class CreateUser extends React.Component<Props, State> {
         email,
         lastLoginTime,
         roles: rolesName,
+        limitMode: !callLimit ? 'server' : callLimit.perSecond > 0 ? 'own' : 'none',
+        perSecond: callLimit && callLimit.perSecond > 0 ? callLimit.perSecond : 20,
+        burst: callLimit && callLimit.perSecond > 0 ? callLimit.burst : 60,
       });
     }
   }
@@ -62,18 +65,30 @@ class CreateUser extends React.Component<Props, State> {
         return;
       }
       const { isEditUser, editUser } = this.props;
-      const { name, alias, email, password, roles } = values;
+      const { name, alias, email, password, roles, limitMode, perSecond, burst } = values;
+      const service = this.isService();
+      const limit =
+        limitMode === 'own'
+          ? { callLimit: { perSecond: Number(perSecond), burst: Number(burst) } }
+          : limitMode === 'none'
+            ? { callLimit: { perSecond: 0, burst: 0 } }
+            : isEditUser
+              ? { defaultCallLimit: true }
+              : {};
 
-      const params = {
-        name,
-        alias,
-        email,
-        password,
-        roles,
-      };
+      const params = service
+        ? { name, alias, roles, ...limit, ...(isEditUser ? {} : { service: true }) }
+        : {
+            name,
+            alias,
+            email,
+            password,
+            roles,
+            ...limit,
+          };
 
       if (isEditUser && editUser.email) {
-        delete params.email;
+        delete (params as { email?: string }).email;
       }
 
       if (isEditUser) {
@@ -92,6 +107,12 @@ class CreateUser extends React.Component<Props, State> {
         });
       }
     });
+  };
+
+  // isService is whether the user is, or is being made as, a service account.
+  isService = () => {
+    const { isEditUser, editUser } = this.props;
+    return isEditUser ? !!editUser?.service : this.field.getValue('kind') === 'service';
   };
 
   showTitle = () => {
@@ -154,6 +175,34 @@ class CreateUser extends React.Component<Props, State> {
           extButtons={this.showClickButtons()}
         >
           <Form {...formItemLayout} field={this.field}>
+            {!isEditUser && (
+              <Row>
+                <Col span={24} style={{ padding: '0 8px' }}>
+                  <FormItem
+                    label={<Translation>Kind</Translation>}
+                    labelTextAlign="left"
+                    help={
+                      this.isService()
+                        ? i18n
+                            .t(
+                              'A service account is for machines. It never signs in, so it has no password or email, and acts only through its Service Access Keys.'
+                            )
+                            .toString()
+                        : undefined
+                    }
+                  >
+                    <Radio.Group {...init('kind', { initValue: 'person' })}>
+                      <Radio value="person">
+                        <Translation>Person</Translation>
+                      </Radio>
+                      <Radio value="service">
+                        <Translation>Service account</Translation>
+                      </Radio>
+                    </Radio.Group>
+                  </FormItem>
+                </Col>
+              </Row>
+            )}
             <Row>
               <Col span={12} style={{ padding: '0 8px' }}>
                 <FormItem label={<Translation>Name</Translation>} required>
@@ -195,7 +244,7 @@ class CreateUser extends React.Component<Props, State> {
               </Col>
             </Row>
             <Row>
-              {!isEditUser && (
+              {!isEditUser && !this.isService() && (
                 <Col span={12} style={{ padding: '0 8px' }}>
                   <FormItem label={<Translation>Password</Translation>} required>
                     <Input
@@ -220,25 +269,27 @@ class CreateUser extends React.Component<Props, State> {
                   </FormItem>
                 </Col>
               )}
-              <Col span={12} style={{ padding: '0 8px' }}>
-                <FormItem label={<Translation>Email</Translation>} required>
-                  <Input
-                    name="email"
-                    placeholder={i18n.t('Please input a email').toString()}
-                    autoComplete={'off'}
-                    disabled={isEditUser && editUser.email ? true : false}
-                    {...init('email', {
-                      rules: [
-                        {
-                          required: true,
-                          format: 'email',
-                          message: <Translation>Please input a valid email</Translation>,
-                        },
-                      ],
-                    })}
-                  />
-                </FormItem>
-              </Col>
+              {!this.isService() && (
+                <Col span={12} style={{ padding: '0 8px' }}>
+                  <FormItem label={<Translation>Email</Translation>} required>
+                    <Input
+                      name="email"
+                      placeholder={i18n.t('Please input a email').toString()}
+                      autoComplete={'off'}
+                      disabled={isEditUser && editUser.email ? true : false}
+                      {...init('email', {
+                        rules: [
+                          {
+                            required: true,
+                            format: 'email',
+                            message: <Translation>Please input a valid email</Translation>,
+                          },
+                        ],
+                      })}
+                    />
+                  </FormItem>
+                </Col>
+              )}
             </Row>
 
             <Row>
@@ -266,6 +317,46 @@ class CreateUser extends React.Component<Props, State> {
                 </FormItem>
               </Col>
             </Row>
+
+            <Row>
+              <Col span={24} style={{ padding: '0 8px' }}>
+                <FormItem
+                  label={<Translation>Call limit</Translation>}
+                  labelTextAlign="left"
+                  help={i18n
+                    .t(
+                      "How often this account's requests may come, its keys and tokens included. Each replica counts on its own."
+                    )
+                    .toString()}
+                >
+                  <Radio.Group {...init('limitMode', { initValue: 'server' })}>
+                    <Radio value="server">
+                      <Translation>The server&apos;s</Translation>
+                    </Radio>
+                    <Radio value="own">
+                      <Translation>Its own</Translation>
+                    </Radio>
+                    <Radio value="none">
+                      <Translation>No limit</Translation>
+                    </Radio>
+                  </Radio.Group>
+                </FormItem>
+              </Col>
+            </Row>
+            {this.field.getValue('limitMode') === 'own' && (
+              <Row>
+                <Col span={12} style={{ padding: '0 8px' }}>
+                  <FormItem label={<Translation>Calls a second</Translation>} labelTextAlign="left" required>
+                    <NumberPicker {...init('perSecond', { initValue: 20 })} min={0.1} step={1} precision={1} />
+                  </FormItem>
+                </Col>
+                <Col span={12} style={{ padding: '0 8px' }}>
+                  <FormItem label={<Translation>At once (burst)</Translation>} labelTextAlign="left" required>
+                    <NumberPicker {...init('burst', { initValue: 60 })} min={1} step={10} />
+                  </FormItem>
+                </Col>
+              </Row>
+            )}
           </Form>
         </ModalWithFooter>
       </React.Fragment>

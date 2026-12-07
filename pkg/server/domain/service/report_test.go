@@ -204,7 +204,7 @@ func newReportFixture(t *testing.T, serverFails bool) *reportFixture {
 	} {
 		require.NoError(t, store.Add(ctx, e))
 	}
-	fx.svc = &reportServiceImpl{KubeClient: user, ServerKubeClient: server, Store: store,
+	fx.svc = &reportServiceImpl{KubeClient: user, ServerKubeClient: server, ImpersonatingKubeClient: server, Store: store,
 		undeployed: func(context.Context, *model.Application, string) (bool, error) { return false, nil }}
 	return fx
 }

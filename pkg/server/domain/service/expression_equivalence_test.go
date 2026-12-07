@@ -410,7 +410,7 @@ func eqCases() []eqCase {
 		shipped("component of the shipped daemon", "daemon", "$(component.shipped.output.kind)", true),
 		shipped("component of the shipped daemon, field it writes", "daemon", "$(component.shipped.output.spec.selector)", true),
 		shipped("component of the shipped addon", "addon", "$(component.shipped.output.kind)", false),
-		shipped("component of the shipped module", "module", "$(component.shipped.output.kind)", false),
+		shipped("component of the shipped crate", "crate", "$(component.shipped.output.kind)", false),
 		{name: "component reads itself", value: "$(component.reader.output.data.t)", spec: reader(r("text")), path: pText, req: compText, refuse: true},
 		{name: "component unknown", value: "$(component.nope.output.data.t)", spec: reader(r("text")), path: pText, req: compText, refuse: true},
 
@@ -629,7 +629,7 @@ func TestExpressionEquivalence(t *testing.T) {
 			assert.Empty(t, elsewhere, "admission reports nothing about other fields")
 
 			// VelaUX.
-			svc := &expressionServiceImpl{enabled: true, KubeClient: cli, EnvBindingService: oneEnv{namespace: eqNS, name: "shop"}}
+			svc := &expressionServiceImpl{enabled: true, KubeClient: cli, ServerKubeClient: cli, EnvBindingService: oneEnv{namespace: eqNS, name: "shop"}}
 			uxApp := &model.Application{Name: "shop", Annotations: annotations, Sources: spec.Sources}
 			req := tc.req
 			req.Value = expr

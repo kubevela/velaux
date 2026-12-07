@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -165,6 +166,61 @@ func (u *configServiceImpl) writeConfigCR(ctx context.Context, tpl config.Namesp
 	return c, err
 }
 
+// sensitiveTemplates answers whether a Config's template is sensitive, reading
+// each template once.
+type sensitiveTemplates struct {
+	cli  client.Client
+	seen map[config.NamespacedName]bool
+}
+
+func (u *configServiceImpl) sensitiveTemplates() *sensitiveTemplates {
+	return &sensitiveTemplates{cli: u.KubeClient, seen: map[config.NamespacedName]bool{}}
+}
+
+// of reads the template a Config renders against: a ConfigTemplate, or else the
+// legacy ConfigMap of that name, as the Config controller resolves it.
+func (s *sensitiveTemplates) of(ctx context.Context, c configv1alpha1.Config) (bool, error) {
+	if c.Spec.TemplateRef == nil {
+		return false, nil
+	}
+	name := config.NamespacedName{Name: c.Spec.TemplateRef.Name, Namespace: c.Spec.TemplateRef.Namespace}
+	if name.Namespace == "" {
+		name.Namespace = GlobalConfigNamespace
+	}
+	if sensitive, ok := s.seen[name]; ok {
+		return sensitive, nil
+	}
+	sensitive := false
+	ct := &configv1alpha1.ConfigTemplate{}
+	switch err := s.cli.Get(ctx, client.ObjectKey{Namespace: name.Namespace, Name: name.Name}, ct); {
+	case err == nil:
+		sensitive = ct.Spec.Sensitive
+	case apierrors.IsNotFound(err) || meta.IsNoMatchError(err):
+		cm := &corev1.ConfigMap{}
+		err := s.cli.Get(ctx, client.ObjectKey{Namespace: name.Namespace, Name: config.TemplateConfigMapNamePrefix + name.Name}, cm)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return false, err
+		}
+		sensitive = err == nil && cm.Annotations[types.AnnotationConfigSensitive] == "true"
+	default:
+		return false, err
+	}
+	s.seen[name] = sensitive
+	return sensitive, nil
+}
+
+// readConfigCR converts a Config for the API; a sensitive template's Config
+// never carries its properties.
+func (s *sensitiveTemplates) readConfigCR(ctx context.Context, project string, c configv1alpha1.Config, withProperties bool) (*apis.Config, error) {
+	sensitive, err := s.of(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	out := convertConfigCR(project, c, withProperties && !sensitive)
+	out.Sensitive = sensitive
+	return out, nil
+}
+
 func convertConfigCR(project string, c configv1alpha1.Config, withProperties bool) *apis.Config {
 	created := c.CreationTimestamp.Time
 	out := &apis.Config{
@@ -220,7 +276,10 @@ func (u *configServiceImpl) updateConfigCR(ctx context.Context, project string, 
 	}
 	updated, err := u.writeConfigCR(ctx, tpl.NamespacedName, c, c.Name, c.Namespace, req.Alias, req.Description, properties)
 	if err != nil {
+		if errors.Is(err, config.ErrTemplateNotFound) {
+			return nil, bcode.ErrTemplateNotFound
+		}
 		return nil, err
 	}
-	return convertConfigCR(project, *updated, true), nil
+	return u.sensitiveTemplates().readConfigCR(ctx, project, *updated, true)
 }

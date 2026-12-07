@@ -1,13 +1,27 @@
 export interface SystemInfo {
+  // mode is what the server is: a hub, or a portal over many hubs.
+  mode?: 'hub' | 'portal';
   systemVersion?: {
+    // velaVersion is the KubeVela library VelaUX was built with.
     velaVersion: string;
     gitVersion: string;
+    // kubeVelaVersion is the KubeVela controller's, as installed on the cluster.
+    kubeVelaVersion?: string;
   };
   installTime: string;
+  // experimentalFeatures are the experimental features an admin has switched on.
+  experimentalFeatures?: string[];
+  // experimentalAvailable are the experimental features an admin may switch on here: those whose
+  // feature gate VelaUX was started with.
+  experimentalAvailable?: string[];
   enableCollection: boolean;
   // capabilities are what the cluster's KubeVela controller can do.
   capabilities?: ControllerCapabilities;
-  loginType?: boolean;
+  loginType?: string;
+  // ssoOnly is password sign-in switched off under SSO by dex.
+  ssoOnly?: boolean;
+  // loginSetByInstall is the sign-in set by the install, not changeable here.
+  loginSetByInstall?: boolean;
   platformID: string;
   statisticInfo: {
     clusterCount?: string;

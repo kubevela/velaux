@@ -18,6 +18,8 @@ package model
 
 import (
 	"fmt"
+	"slices"
+	"sort"
 	"time"
 
 	"github.com/form3tech-oss/jwt-go"
@@ -49,10 +51,82 @@ type User struct {
 	// UserRoles binding the platform level roles
 	UserRoles []string `json:"userRoles" gorm:"serializer:json"`
 	DexSub    string   `json:"dexSub,omitempty"`
+	// SignIn is how the user last signed in: SignInPassword, or "sso:" and
+	// the Dex connector.
+	SignIn string `json:"signIn,omitempty"`
+	// GroupPlatformRoles are the platform roles the user holds through their
+	// identity provider groups, kept in step at every sign-in.
+	GroupPlatformRoles []string `json:"groupPlatformRoles,omitempty" gorm:"serializer:json"`
+	// Groups are the user's groups, which permission set grants to a group and
+	// group platform roles read: SignInGroups, then any ScimGroups not among them.
+	Groups []string `json:"groups,omitempty" gorm:"serializer:json"`
+	// SignInGroups are the IdP groups the user was in at their last sign-in.
+	SignInGroups []string `json:"signInGroups,omitempty" gorm:"serializer:json"`
+	// ScimGroups are the groups an identity provider put the user in over
+	// SCIM, here or, on a hub, through its Global Portal.
+	ScimGroups []string `json:"scimGroups,omitempty" gorm:"serializer:json"`
+	// Service marks a service account: a user for machines, with no password
+	// or email, that never signs in and acts only through Service Access Keys.
+	Service bool `json:"service,omitempty"`
+	// FromPortal marks a service account this hub made for its Global Portal's
+	// account of the same name.
+	FromPortal bool `json:"fromPortal,omitempty"`
+	// CallLimit is this user's own limit on calls, in place of the server's; nil is the server's.
+	CallLimit *CallLimit `json:"callLimit,omitempty" gorm:"serializer:json"`
 	// TokenGeneration is the generation of the user's tokens: only tokens issued at the
 	// current generation are accepted, so raising it ends every session.
 	TokenGeneration int64 `json:"tokenGeneration,omitempty" gorm:"default:0"`
+	// Provisioned marks a user an identity provider manages over SCIM.
+	Provisioned bool `json:"provisioned,omitempty"`
+	// ScimUserName and ExternalID are the provider's userName and id for a provisioned user.
+	ScimUserName string `json:"scimUserName,omitempty"`
+	ExternalID   string `json:"externalID,omitempty"`
+	// ScimDeleted marks a provisioned user the provider deleted: disabled and kept, but gone from SCIM.
+	ScimDeleted bool `json:"scimDeleted,omitempty"`
+	// The personal details SCIM keeps of a provisioned user, each only where ScimSettings lets it.
+	GivenName     string `json:"givenName,omitempty"`
+	FamilyName    string `json:"familyName,omitempty"`
+	FormattedName string `json:"formattedName,omitempty"`
+	Title         string `json:"title,omitempty"`
+	Department    string `json:"department,omitempty"`
+	// EmailType is the provider's type for Email, such as work.
+	EmailType string `json:"emailType,omitempty"`
+	// AliasFromName is an Alias SCIM made from the user's name, which the provider gave no displayName for.
+	AliasFromName bool `json:"aliasFromName,omitempty"`
+	// Masked is a user the provider deleted whose alias and email are masked: who they were is not kept.
+	Masked bool `json:"masked,omitempty"`
 }
+
+// PersonalDetail is where the user keeps one of ScimFields; nil for any other name.
+func (u *User) PersonalDetail(field string) *string {
+	switch field {
+	case ScimFieldGivenName:
+		return &u.GivenName
+	case ScimFieldFamilyName:
+		return &u.FamilyName
+	case ScimFieldFormatted:
+		return &u.FormattedName
+	case ScimFieldTitle:
+		return &u.Title
+	case ScimFieldDepartment:
+		return &u.Department
+	}
+	return nil
+}
+
+// CallLimit is how often a caller may call: PerSecond calls a second, in
+// bursts of up to Burst. A PerSecond of 0 is no limit.
+type CallLimit struct {
+	PerSecond float64 `json:"perSecond"`
+	Burst     int     `json:"burst"`
+}
+
+const (
+	// SignInPassword is a sign-in with a password, VelaUX's own or Dex's password database.
+	SignInPassword = "password"
+	// SignInSSO is a sign-in through one of Dex's connectors.
+	SignInSSO = "sso"
+)
 
 // TableName return custom table name
 func (u *User) TableName() string {
@@ -101,6 +175,9 @@ type ProjectUser struct {
 	ProjectName string `json:"projectName" gorm:"primaryKey"`
 	// UserRoles binding the project level roles
 	UserRoles []string `json:"userRoles" gorm:"serializer:json"`
+	// GroupRoles are the UserRoles the user holds through their identity
+	// provider groups, kept in step at every sign-in.
+	GroupRoles []string `json:"groupRoles,omitempty" gorm:"serializer:json"`
 }
 
 // TableName return custom table name
@@ -134,9 +211,31 @@ func (u *ProjectUser) Index() map[string]interface{} {
 type CustomClaims struct {
 	Username  string `json:"username"`
 	GrantType string `json:"grantType"`
+	// Via is how the session signed in, SignInPassword or SignInSSO.
+	Via string `json:"via,omitempty"`
+	// SignedInAt is when the session signed in, kept through refresh.
+	SignedInAt int64 `json:"signedInAt,omitempty"`
 	// Generation is the user's TokenGeneration when the token was issued.
 	Generation int64 `json:"generation,omitempty"`
 	jwt.StandardClaims
+}
+
+// SignedInVia is how the session signed in; a token that does not say
+// signed in with a password.
+func (c *CustomClaims) SignedInVia() string {
+	if c.Via == "" {
+		return SignInPassword
+	}
+	return c.Via
+}
+
+// SignInTime is when the session signed in; a token that does not say
+// signed in when it became valid, as refresh tokens are never reissued.
+func (c *CustomClaims) SignInTime() int64 {
+	if c.SignedInAt == 0 {
+		return c.NotBefore
+	}
+	return c.SignedInAt
 }
 
 // Role is a model for a new RBAC mode.
@@ -274,4 +373,31 @@ func (p *PermissionTemplate) Index() map[string]interface{} {
 		index["scope"] = p.Scope
 	}
 	return index
+}
+
+// SetSignInGroups records the groups the user signed in with.
+func (u *User) SetSignInGroups(groups []string) {
+	u.SignInGroups = groups
+	u.Groups = u.allGroups()
+}
+
+// SetScimGroups records the groups an identity provider put the user in over SCIM.
+func (u *User) SetScimGroups(groups []string) {
+	// Groups kept before either source was recorded came from sign-in.
+	if len(u.SignInGroups) == 0 && len(u.ScimGroups) == 0 {
+		u.SignInGroups = u.Groups
+	}
+	u.ScimGroups = append([]string(nil), groups...)
+	sort.Strings(u.ScimGroups)
+	u.Groups = u.allGroups()
+}
+
+func (u *User) allGroups() []string {
+	all := append([]string(nil), u.SignInGroups...)
+	for _, g := range u.ScimGroups {
+		if !slices.Contains(all, g) {
+			all = append(all, g)
+		}
+	}
+	return all
 }

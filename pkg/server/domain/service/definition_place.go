@@ -58,17 +58,23 @@ func definitionScopeFrom(ctx context.Context) DefinitionScope {
 }
 
 // definitionPlace is where a definition is read and written: a namespace and
-// the client for it. A project's namespace is reached as VelaUX, behind
-// VelaUX's project permissions, as a project's Kubernetes role holds no
-// definitions; the system namespace as before.
+// the clients for it. Definitions are read as VelaUX, behind VelaUX's own
+// permissions, as a project member's Kubernetes role holds none. A project's
+// are written as VelaUX too; the system namespace's as the user.
 type definitionPlace struct {
 	namespace string
-	cli       client.Client
+	read      client.Client
+	write     client.Client
+}
+
+// systemPlace is the system namespace, where the platform's definitions are.
+func (d *definitionServiceImpl) systemPlace() definitionPlace {
+	return definitionPlace{namespace: types.DefaultKubeVelaNS, read: d.ServerKubeClient, write: d.KubeClient}
 }
 
 // placeOf is where the definition kind/name of the request's scope is.
 func (d *definitionServiceImpl) placeOf(ctx context.Context, kind, name string) (definitionPlace, error) {
-	global := definitionPlace{namespace: types.DefaultKubeVelaNS, cli: d.KubeClient}
+	global := d.systemPlace()
 	scope := definitionScopeFrom(ctx)
 	switch scope.Scope {
 	case definitionScopeGlobal:
@@ -87,14 +93,14 @@ func (d *definitionServiceImpl) placeOf(ctx context.Context, kind, name string) 
 	if err != nil {
 		return definitionPlace{}, err
 	}
-	project := definitionPlace{namespace: namespace, cli: d.ServerKubeClient}
+	project := definitionPlace{namespace: namespace, read: d.ServerKubeClient, write: d.ServerKubeClient}
 	if scope.Scope == definitionScopeProject {
 		return project, nil
 	}
 	def := &unstructured.Unstructured{}
 	def.SetAPIVersion(definitionAPIVersion)
 	def.SetKind(kind)
-	err = project.cli.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, def)
+	err = project.read.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, def)
 	if err == nil {
 		return project, nil
 	}

@@ -40,7 +40,7 @@ func TestCustomisationRoundTrip(t *testing.T) {
 
 	empty, err := svc.Get(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, &apisv1.Customisation{}, empty, "no ConfigMap means the defaults")
+	assert.Equal(t, &apisv1.Customisation{ConfigMap: CustomisationConfigMapName}, empty, "no ConfigMap means the defaults")
 
 	want := apisv1.Customisation{
 		PageTitle:      "Guidewire Platform",
@@ -55,7 +55,7 @@ func TestCustomisationRoundTrip(t *testing.T) {
 	}
 	saved, err := svc.Update(ctx, want)
 	require.NoError(t, err)
-	want.ResourceVersion = saved.ResourceVersion
+	want.ResourceVersion, want.ConfigMap = saved.ResourceVersion, CustomisationConfigMapName
 	got, err := svc.Get(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, &want, got)

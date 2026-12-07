@@ -48,7 +48,9 @@ var _ = Describe("Test target service functions", func() {
 	})
 
 	It("Test UpdateSystemInfo", func() {
-		err := systemService.Store.Add(context.TODO(), &model.User{Name: "test-admin", Email: "test@email", UserRoles: []string{model.RoleAdmin}})
+		hash, err := GeneratePasswordHash("Password1234")
+		Expect(err).Should(BeNil())
+		err = systemService.Store.Add(context.TODO(), &model.User{Name: "test-admin", Email: "test@email", Password: hash, UserRoles: []string{model.RoleAdmin}})
 		Expect(err).Should(BeNil())
 		s, err := systemService.UpdateSystemInfo(context.TODO(), v1.SystemInfoRequest{LoginType: "dex"})
 		if errors.Is(err, bcode.ErrNoDexConnector) {
@@ -98,7 +100,10 @@ var _ = Describe("Token signing key", func() {
 		ds, err = NewDatastore(datastore.Config{Type: "kubeapi", Database: database})
 		Expect(err).Should(BeNil())
 		systemService = &systemInfoServiceImpl{Store: ds, KubeClient: k8sClient}
-		_ = k8sClient.Delete(context.TODO(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: tokenSigningKeySecret, Namespace: velatypes.DefaultKubeVelaNS}})
+		info, err := systemService.Get(context.TODO())
+		Expect(err).Should(BeNil())
+		name := tokenSigningKeyName(info.InstallID)
+		_ = k8sClient.Delete(context.TODO(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name.Name, Namespace: name.Namespace}})
 	})
 
 	storedKeyAppearsIn := func(key string) bool {
@@ -117,7 +122,9 @@ var _ = Describe("Token signing key", func() {
 	It("keeps the key in a Secret, out of the datastore, and reuses it", func() {
 		Expect(systemService.Init(context.TODO())).Should(Succeed())
 		secret := &corev1.Secret{}
-		Expect(k8sClient.Get(context.TODO(), types.NamespacedName{Name: tokenSigningKeySecret, Namespace: velatypes.DefaultKubeVelaNS}, secret)).Should(Succeed())
+		info, err := systemService.Get(context.TODO())
+		Expect(err).Should(BeNil())
+		Expect(k8sClient.Get(context.TODO(), tokenSigningKeyName(info.InstallID), secret)).Should(Succeed())
 		key := string(secret.Data[tokenSigningKeyField])
 		Expect(len(key)).Should(BeNumerically(">=", 32))
 		Expect(signedKey).Should(Equal(key))

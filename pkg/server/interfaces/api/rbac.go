@@ -100,8 +100,65 @@ func (r *rbac) GetWebServiceRoute() *restful.WebService {
 		Returns(200, "OK", apis.EmptyResponse{}).
 		Writes(apis.EmptyResponse{}))
 
+	ws.Route(ws.GET("/permission_actions").To(r.listPermissionActions).
+		Doc("every resource and action a permission rule can name, and what each action also allows").
+		Metadata(restfulspec.KeyOpenAPITags, []string{"permissionSets"}).
+		Returns(200, "OK", apis.ListPermissionActionsResponse{}).
+		Writes(apis.ListPermissionActionsResponse{}))
+
+	ws.Route(ws.GET("/effective_permissions").To(r.effectivePermissions).
+		Doc("each role and permission set that applies to a user, service account, group or key in a project, and the rules they add up to").
+		Metadata(restfulspec.KeyOpenAPITags, []string{"permissionSets"}).
+		Filter(r.roleListIn()).
+		Param(ws.QueryParameter("kind", "user, serviceAccount, group or serviceKey").DataType("string").Required(true)).
+		Param(ws.QueryParameter("name", "the user, service account or group, or a key's ID").DataType("string").Required(true)).
+		Param(ws.QueryParameter("project", "the project; none for the platform alone").DataType("string")).
+		Returns(200, "OK", apis.EffectivePermissions{}).
+		Returns(404, "Not Found", bcode.Bcode{}).
+		Writes(apis.EffectivePermissions{}))
+
 	ws.Filter(authCheckFilter)
 	return ws
+}
+
+// roleListIn checks the project's role list for a request naming a project,
+// and the platform's otherwise.
+func (r *rbac) roleListIn() restful.FilterFunction {
+	project := r.RbacService.CheckPerm("project/role", "list")
+	platform := r.RbacService.CheckPerm("role", "list")
+	return func(req *restful.Request, res *restful.Response, chain *restful.FilterChain) {
+		if req.QueryParameter("project") != "" {
+			project(req, res, chain)
+			return
+		}
+		platform(req, res, chain)
+	}
+}
+
+func (r *rbac) listPermissionActions(req *restful.Request, res *restful.Response) {
+	if err := res.WriteEntity(apis.ListPermissionActionsResponse{Resources: r.RbacService.ListPermissionActions()}); err != nil {
+		bcode.ReturnError(req, res, err)
+	}
+}
+
+func (r *rbac) effectivePermissions(req *restful.Request, res *restful.Response) {
+	subject := apis.GrantSubject{Kind: req.QueryParameter("kind"), Name: req.QueryParameter("name")}
+	var out *apis.EffectivePermissions
+	var err error
+	if subject.Kind == "serviceKey" {
+		out, err = r.RbacService.KeyEffectivePermissions(req.Request.Context(), subject.Name, req.QueryParameter("project"))
+	} else if err = validate.Struct(&subject); err != nil {
+		err = bcode.ErrInvalidGrant
+	} else {
+		out, err = r.RbacService.EffectivePermissions(req.Request.Context(), subject, req.QueryParameter("project"))
+	}
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(out); err != nil {
+		bcode.ReturnError(req, res, err)
+	}
 }
 
 func (r *rbac) listPlatformRoles(req *restful.Request, res *restful.Response) {

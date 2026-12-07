@@ -18,10 +18,12 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
 	"time"
 
 	"cuelang.org/go/pkg/strings"
@@ -63,6 +65,7 @@ import (
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 	"github.com/kubevela/velaux/pkg/server/utils/container"
 	"github.com/kubevela/velaux/pkg/server/utils/filters"
+	"github.com/kubevela/velaux/pkg/server/utils/ratelimit"
 )
 
 const (
@@ -102,6 +105,22 @@ type restServer struct {
 	KubeConfig    *rest.Config          `inject:"kubeConfig"`
 	RBACService   service.RBACService   `inject:""`
 	UserService   service.UserService   `inject:""`
+	// ServiceKeyService checks the keys machines call VelaUX with.
+	ServiceKeyService service.ServiceKeyService `inject:""`
+	// TokenIntegrationService signs machines in with their providers' tokens.
+	TokenIntegrationService service.TokenIntegrationService `inject:""`
+	// PortalIdentityService proves to hubs who a portal is calling for.
+	PortalIdentityService service.PortalIdentityService `inject:""`
+	// PortalTrustService is how a hub tells who a portal is calling for.
+	PortalTrustService service.PortalTrustService `inject:""`
+	// HubService is a portal's hub registry.
+	HubService service.HubService `inject:""`
+	// AllHubsService keeps the hub answers users are asking for fresh.
+	AllHubsService service.AllHubsService `inject:""`
+	// ReleaseWatchService stages new addon and crate versions on a portal.
+	ReleaseWatchService service.ReleaseWatchService `inject:""`
+	// hubForwarder sends /hubs/<hub>/... to that hub, in portal mode.
+	hubForwarder http.Handler
 }
 
 // New create api server with config data
@@ -132,6 +151,7 @@ func (s *restServer) buildIoCContainer() error {
 		return err
 	}
 	authClient := utils.NewAuthClient(kubeClient)
+	serverClient := utils.NewServerClient(kubeClient)
 
 	var ds datastore.DataStore
 	switch s.cfg.Datastore.Type {
@@ -141,7 +161,7 @@ func (s *restServer) buildIoCContainer() error {
 			return fmt.Errorf("create mongodb datastore instance failure %w", err)
 		}
 	case "kubeapi":
-		ds, err = kubeapi.New(context.Background(), s.cfg.Datastore, kubeClient)
+		ds, err = kubeapi.New(context.Background(), s.cfg.Datastore, serverClient)
 		if err != nil {
 			return fmt.Errorf("create kubeapi datastore instance failure %w", err)
 		}
@@ -166,8 +186,11 @@ func (s *restServer) buildIoCContainer() error {
 	if err := s.beanContainer.ProvideWithName("kubeClient", authClient); err != nil {
 		return fmt.Errorf("fail to provides the kubeClient bean to the container: %w", err)
 	}
-	if err := s.beanContainer.ProvideWithName("serverKubeClient", kubeClient); err != nil {
+	if err := s.beanContainer.ProvideWithName("serverKubeClient", serverClient); err != nil {
 		return fmt.Errorf("fail to provides the serverKubeClient bean to the container: %w", err)
+	}
+	if err := s.beanContainer.ProvideWithName("impersonatingKubeClient", kubeClient); err != nil {
+		return fmt.Errorf("fail to provides the impersonatingKubeClient bean to the container: %w", err)
 	}
 	if err := s.beanContainer.ProvideWithName("kubeConfig", kubeConfig); err != nil {
 		return fmt.Errorf("fail to provides the kubeConfig bean to the container: %w", err)
@@ -191,7 +214,7 @@ func (s *restServer) buildIoCContainer() error {
 	}
 
 	// interfaces
-	if err := s.beanContainer.Provides(api.InitAPIBean()...); err != nil {
+	if err := s.beanContainer.Provides(api.InitAPIBean(s.cfg.Mode)...); err != nil {
 		return fmt.Errorf("fail to provides the api bean to the container: %w", err)
 	}
 
@@ -207,6 +230,12 @@ func (s *restServer) buildIoCContainer() error {
 }
 
 func (s *restServer) Run(ctx context.Context, errChan chan error) error {
+	// A portal has no KubeVela to act on for anyone: it acts on its own cluster as itself.
+	if s.cfg.Mode == config.ModePortal {
+		if err := features.APIServerMutableFeatureGate.Set(string(features.APIServerEnableImpersonation) + "=false"); err != nil {
+			return err
+		}
+	}
 
 	for feature := range features.APIServerMutableFeatureGate.GetAll() {
 		if features.APIServerFeatureGate.Enabled(feature) {
@@ -217,6 +246,10 @@ func (s *restServer) Run(ctx context.Context, errChan chan error) error {
 	// build the Ioc Container
 	if err := s.buildIoCContainer(); err != nil {
 		return err
+	}
+
+	if s.cfg.Mode == config.ModePortal {
+		return s.runPortal(ctx)
 	}
 
 	// KubeVela code VelaUX runs itself follows the controller's feature gates.
@@ -234,6 +267,9 @@ func (s *restServer) Run(ctx context.Context, errChan chan error) error {
 	if err := service.InitData(ctx); err != nil {
 		return fmt.Errorf("fail to init database %w", err)
 	}
+	if s.cfg.Join.PortalURL != "" {
+		go s.joinPortal(ctx)
+	}
 
 	s.RegisterAPIRoute()
 
@@ -246,6 +282,68 @@ func (s *restServer) Run(ctx context.Context, errChan chan error) error {
 		leaderelection.RunOrDie(ctx, *l)
 	}()
 	return s.startHTTP(ctx)
+}
+
+// joinPortal adds this hub to the portal it is configured with, trying again
+// while the portal cannot be reached, and stopping once the portal answers.
+func (s *restServer) joinPortal(ctx context.Context) {
+	j := s.cfg.Join
+	cfg := service.JoinConfig{
+		PortalURL: j.PortalURL, Token: os.Getenv(config.JoinTokenEnv), Name: j.Name, Alias: j.Alias,
+		URL: j.URL, Labels: j.Labels, CABundle: j.CABundle, AllowedFrom: j.AllowedFrom,
+	}
+	wait := 10 * time.Second
+	for {
+		err := s.PortalTrustService.JoinPortal(ctx, cfg)
+		var refused *service.JoinRefusedError
+		switch {
+		case err == nil:
+			return
+		case errors.As(err, &refused):
+			klog.Errorf("not joining the portal at %s: %s", j.PortalURL, err.Error())
+			return
+		}
+		klog.Warningf("joining the portal at %s, trying again in %s: %s", j.PortalURL, wait, err.Error())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if wait < 5*time.Minute {
+			wait *= 2
+		}
+	}
+}
+
+// runPortal serves a portal: its own data and routes, with no KubeVela
+// feature gates to follow and no application sync to lead.
+func (s *restServer) runPortal(ctx context.Context) error {
+	s.hubForwarder = api.NewHubForwarder(s.HubService, s.PortalIdentityService)
+	go s.HubService.RunHealthChecks(ctx, 30*time.Second)
+	go s.AllHubsService.RunRefresh(ctx, time.Second)
+	lock, err := s.releaseWatchLock()
+	if err != nil {
+		return err
+	}
+	go leadReleaseWatches(ctx, lock, portalLeaseTiming, func(ctx context.Context) {
+		s.ReleaseWatchService.RunReleaseWatches(ctx, 30*time.Second)
+	})
+	if err := service.InitData(ctx); err != nil {
+		return fmt.Errorf("fail to init database %w", err)
+	}
+	s.RegisterAPIRoute()
+	return s.startHTTP(ctx)
+}
+
+// releaseWatchLock is the Lease a portal's replicas share, beside the hub's
+// own, so that one of them polls release watches.
+func (s *restServer) releaseWatchLock() (resourcelock.Interface, error) {
+	cfg, err := clients.GetKubeConfig()
+	if err != nil {
+		return nil, err
+	}
+	return resourcelock.NewFromKubeconfig(resourcelock.LeasesResourceLock, types.DefaultKubeVelaNS, s.cfg.LeaderConfig.LockName+"-release-watches",
+		resourcelock.ResourceLockConfig{Identity: s.cfg.LeaderConfig.ID}, cfg, 10*time.Second)
 }
 
 func (s *restServer) setupLeaderElection(errChan chan error) (*leaderelection.LeaderElectionConfig, error) {
@@ -306,6 +404,7 @@ func (s *restServer) RegisterAPIRoute() restfulSpec.Config {
 		AllowedMethods: []string{"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"},
 		CookiesAllowed: true,
 		Container:      s.webContainer}
+	s.webContainer.ServiceErrorHandler(api.ServiceErrors)
 	s.webContainer.Filter(cors.Filter)
 
 	// Add container filter to respond to OPTIONS
@@ -314,6 +413,20 @@ func (s *restServer) RegisterAPIRoute() restfulSpec.Config {
 
 	// Add request log
 	s.webContainer.Filter(s.requestLog)
+	s.webContainer.Filter(api.KeyReachesOnlyChecked)
+
+	api.UseServiceKeys(s.ServiceKeyService, s.UserService, s.PortalTrustService)
+	api.UseTokenIntegrations(s.TokenIntegrationService)
+	limits := s.cfg.RateLimits
+	api.UseRateLimits(
+		ratelimit.New(limits.CallsPerSecond, limits.CallBurst),
+		ratelimit.New(limits.SignInsPerMinute/60, limits.SignInBurst),
+		ratelimit.New(limits.SourceSignInsPerMinute/60, limits.SourceSignInBurst),
+	)
+	api.UseAccountLimits(s.UserService)
+	// Validate has checked each is a CIDR.
+	_ = api.TrustProxies(s.cfg.TrustedProxies)
+	api.ReadJSONBodies()
 
 	// Register all custom api
 	for _, handler := range api.GetRegisteredAPI() {
@@ -386,6 +499,17 @@ func (s *restServer) ServeHTTP(res http.ResponseWriter, req *http.Request) {
 	}
 	staticFilters = append(staticFilters, filters.Gzip)
 	switch {
+	case s.hubForwarder != nil && strings.HasPrefix(req.URL.Path, api.HubRoutePrefix):
+		if _, _, forwarded := api.HubPath(req.URL.Path); forwarded {
+			s.hubForwarder.ServeHTTP(res, req)
+			return
+		}
+		// A hub's page: the portal's UI renders it under /hubs/<hub>.
+		req.URL.Path = "/"
+		utils.NewFilterChain(func(req *http.Request, res http.ResponseWriter) {
+			s.staticFiles(res, req, BuildPublicPath)
+		}, staticFilters...).ProcessFilter(req, res)
+		return
 	case strings.HasPrefix(req.URL.Path, SwaggerConfigRoutePath):
 		s.webContainer.ServeHTTP(res, req)
 		return

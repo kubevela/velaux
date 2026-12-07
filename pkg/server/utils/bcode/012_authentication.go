@@ -41,7 +41,17 @@ var (
 	ErrNoDexConnector = NewBcode(400, 12011, "there is no dex connector")
 	// ErrAdminAlreadyConfigured is the error of admin user is already configured
 	ErrAdminAlreadyConfigured = NewBcode(400, 12012, "admin user is already configured")
-	// ErrSessionEnded is the error of a token whose session has ended: its user was deleted or
-	// disabled, changed password or roles, or logged out
+	// ErrSessionEnded is the error of a token whose session has ended: its user was deleted,
+	// changed password or roles, or logged out
 	ErrSessionEnded = NewBcode(401, 12013, "the session has ended, please log in again")
+	// ErrPasswordSignInNeedsDex is stopping password sign-in while users sign in with VelaUX's own passwords.
+	ErrPasswordSignInNeedsDex = NewBcode(400, 12014, "password sign-in can only be switched off with SSO by dex as the login mode")
+	// ErrPasswordSignInNoSSOAdmin is stopping password sign-in with no admin able to sign in through SSO.
+	ErrPasswordSignInNoSSOAdmin = NewBcode(400, 12015, "no enabled admin has signed in through SSO yet, so no admin could sign in without a password; sign in as one through SSO first")
+	// ErrPasswordSignInOff is a password sign-in, or a change needing one, while password sign-in is off.
+	ErrPasswordSignInOff = NewBcode(400, 12016, "password sign-in is switched off; allow it again in Platform settings first")
+	// ErrPasswordSessionEnded is a password session an admin ended when switching password sign-in off.
+	ErrPasswordSessionEnded = NewBcode(401, 12017, "password sessions were ended; sign in again through SSO")
+	// ErrLoginSetByInstall means the sign-in settings come from the install and change there
+	ErrLoginSetByInstall = NewBcode(400, 12018, "how users sign in is set by the install; change it there")
 )
