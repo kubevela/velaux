@@ -247,6 +247,14 @@ var _ = Describe("Test the rest api about the config", func() {
 	})
 
 	It("Test distributing a project", func() {
+		// A project distributes only to its own targets.
+		target := v1.CreateTargetRequest{
+			Name:    "config-test",
+			Project: projectName,
+			Cluster: &v1.ClusterTarget{ClusterName: "local", Namespace: "test"},
+		}
+		Expect(decodeResponseBody(post("/targets", target), nil)).Should(Succeed())
+
 		req := v1.CreateConfigDistributionRequest{
 			Name:    "distribute-test-registry",
 			Configs: []*v1.NamespacedName{{Name: "test-registry", Namespace: "vela-system"}},
