@@ -91,6 +91,7 @@ func TestConfigRoutesAskForTheirAction(t *testing.T) {
 	withSessions(t, parsingSessions{})
 	project := (&project{RbacService: permAsker{}, RBACService: permAsker{}}).GetWebServiceRoute()
 	global := (&config{RbacService: permAsker{}}).GetWebServiceRoute()
+	secrets := (&configSecrets{RbacService: permAsker{}}).GetWebServiceRoute()
 	for _, c := range []struct {
 		ws           *restful.WebService
 		method, path string
@@ -104,6 +105,9 @@ func TestConfigRoutesAskForTheirAction(t *testing.T) {
 		{project, http.MethodDelete, "/api/v1/projects/shop/configs/db", "project/config:delete"},
 		{project, http.MethodGet, "/api/v1/projects/shop/distributions", "project/config:list"},
 		{global, http.MethodGet, "/api/v1/configs/db", "config:detail"},
+		// The Secrets are listed only to make a config from one.
+		{project, http.MethodGet, "/api/v1/projects/shop/config_secrets", "project/config:create"},
+		{secrets, http.MethodGet, "/api/v1/config_secrets", "config:create"},
 	} {
 		assert.Equal(t, c.want, permOf(t, c.ws, c.method, c.path), "%s %s", c.method, c.path)
 	}

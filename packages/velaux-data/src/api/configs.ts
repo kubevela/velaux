@@ -34,7 +34,22 @@ export interface CreateConfigRequest extends UpdateConfigRequest {
 export interface UpdateConfigRequest {
   alias?: string;
   description?: string;
-  properties: string;
+  properties?: string;
+  // propertiesFrom reads the properties from a Secret key instead of properties.
+  propertiesFrom?: PropertiesFrom;
+}
+
+// PropertiesFrom names the key of a Secret, in the config's namespace, holding
+// its properties as a JSON object; the key defaults to properties.
+export interface PropertiesFrom {
+  secretRef: { name: string; key?: string };
+}
+
+// SecretSummary is a Secret a config may read its properties from: never its values.
+export interface SecretSummary {
+  name: string;
+  type: string;
+  keys: string[];
 }
 
 export interface Config {
@@ -48,6 +63,7 @@ export interface Config {
   // project is the project the config was read in; empty for a global read.
   project?: string;
   properties?: Record<string, any>;
+  propertiesFrom?: PropertiesFrom;
   shared: boolean;
   targets?: TargetClusterStatus[];
   // legacy marks a config kept as a Secret VelaUX writes, not a Config.

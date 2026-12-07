@@ -50,3 +50,22 @@ var ErrSensitiveConfigTemplate = NewBcode(400, 16009, "configs of a sensitive Co
 // ErrTemplateNamespaceNotAllowed means a config names a template outside the namespaces VelaUX
 // offers templates from: the system namespace, and for a project config the project's.
 var ErrTemplateNamespaceNotAllowed = NewBcode(400, 16010, "a config may use only a template from the system namespace or its project's namespace")
+
+// ErrSecretsForbidden means the user may not list the Secrets of the namespace a config
+// is made in, so its form takes a Secret's name typed in.
+var ErrSecretsForbidden = NewBcode(403, 16011, "you may not list the Secrets where this config is made")
+
+// ErrPropertiesSecretNotFound means a config names a Secret for its properties that is
+// not in its namespace.
+var ErrPropertiesSecretNotFound = NewBcode(404, 16012, "the Secret named for the config's properties is not in its namespace")
+
+// ErrPropertiesSecretKey means the Secret named for a config's properties has no such key,
+// or the key does not hold the properties as a JSON object.
+var ErrPropertiesSecretKey = NewBcode(400, 16013, "the Secret's key must hold the config's properties as a JSON object")
+
+// ErrPropertiesTwice means a config was given its properties inline and from a Secret.
+var ErrPropertiesTwice = NewBcode(400, 16014, "a config takes its properties inline or from a Secret, not both")
+
+// ErrPropertiesFromNeedsConfig means a config of a legacy template, kept as a Secret VelaUX
+// writes, was asked to take its properties from another Secret.
+var ErrPropertiesFromNeedsConfig = NewBcode(400, 16015, "only a config of a ConfigTemplate can take its properties from a Secret")

@@ -85,6 +85,7 @@ hub GET /api/v1/clusters/ cluster:list
 hub GET /api/v1/clusters/cloud_clusters/{provider}/creation cluster:create
 hub GET /api/v1/clusters/cloud_clusters/{provider}/creation/{cloudClusterName} cluster:create
 hub GET /api/v1/clusters/{clusterName} cluster:detail
+hub GET /api/v1/config_secrets/ config:create
 hub GET /api/v1/config_templates/ config:list
 hub GET /api/v1/config_templates/{templateName} config:detail
 hub GET /api/v1/configs/ config:list
@@ -123,6 +124,7 @@ hub GET /api/v1/portal_trust/ portalTrust:detail
 hub GET /api/v1/projects/ project:list
 hub GET /api/v1/projects/stale-access project:delete
 hub GET /api/v1/projects/{projectName} project:detail
+hub GET /api/v1/projects/{projectName}/config_secrets project/config:create
 hub GET /api/v1/projects/{projectName}/config_templates project/config:list
 hub GET /api/v1/projects/{projectName}/config_templates/{templateName} project/config:detail
 hub GET /api/v1/projects/{projectName}/configs project/config:list

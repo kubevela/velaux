@@ -975,6 +975,7 @@ class UISchema extends Component<Props, State> {
             >
               <OptionsFromSelect
                 source={param.style?.optionsFrom || ''}
+                appName={this.props.expressions?.appName}
                 disabled={disableEdit}
                 placeholder={param.style?.placeholder}
                 {...init(param.jsonKey, {

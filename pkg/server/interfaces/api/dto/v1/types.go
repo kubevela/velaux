@@ -324,13 +324,29 @@ type CreateConfigRequest struct {
 	Description string         `json:"description"`
 	Template    NamespacedName `json:"template"`
 	Properties  string         `json:"properties,omitempty"`
+	// PropertiesFrom reads the properties from a Secret in the config's namespace
+	// instead; it is used in place of Properties, never with it.
+	PropertiesFrom *PropertiesFrom `json:"propertiesFrom,omitempty"`
+}
+
+// PropertiesFrom names the Secret key holding a config's properties, as a JSON object.
+type PropertiesFrom struct {
+	SecretRef SecretKeyRef `json:"secretRef"`
+}
+
+// SecretKeyRef is a key of a Secret in the config's namespace; the key defaults
+// to properties.
+type SecretKeyRef struct {
+	Name string `json:"name"`
+	Key  string `json:"key,omitempty"`
 }
 
 // UpdateConfigRequest is the request body to update a config
 type UpdateConfigRequest struct {
-	Alias       string `json:"alias"`
-	Description string `json:"description"`
-	Properties  string `json:"properties,omitempty"`
+	Alias          string          `json:"alias"`
+	Description    string          `json:"description"`
+	Properties     string          `json:"properties,omitempty"`
+	PropertiesFrom *PropertiesFrom `json:"propertiesFrom,omitempty"`
 }
 
 // ConfigTemplate define the format for listing configuration types
@@ -359,18 +375,20 @@ type ConfigTemplateDetail struct {
 
 // Config define the metadata of a config
 type Config struct {
-	Template    config.NamespacedName         `json:"template"`
-	Name        string                        `json:"name"`
-	Namespace   string                        `json:"namespace"`
-	Sensitive   bool                          `json:"sensitive"`
-	Project     string                        `json:"project"`
-	Alias       string                        `json:"alias"`
-	Description string                        `json:"description"`
-	CreatedTime *time.Time                    `json:"createdTime"`
-	Properties  map[string]interface{}        `json:"properties,omitempty"`
-	Shared      bool                          `json:"shared"`
-	Secret      *corev1.Secret                `json:"-"`
-	Targets     []*config.ClusterTargetStatus `json:"targets"`
+	Template    config.NamespacedName  `json:"template"`
+	Name        string                 `json:"name"`
+	Namespace   string                 `json:"namespace"`
+	Sensitive   bool                   `json:"sensitive"`
+	Project     string                 `json:"project"`
+	Alias       string                 `json:"alias"`
+	Description string                 `json:"description"`
+	CreatedTime *time.Time             `json:"createdTime"`
+	Properties  map[string]interface{} `json:"properties,omitempty"`
+	// PropertiesFrom names the Secret key a config reads its properties from.
+	PropertiesFrom *PropertiesFrom               `json:"propertiesFrom,omitempty"`
+	Shared         bool                          `json:"shared"`
+	Secret         *corev1.Secret                `json:"-"`
+	Targets        []*config.ClusterTargetStatus `json:"targets"`
 	// Legacy marks a config kept as a Secret VelaUX writes rather than a Config
 	// the controller renders.
 	Legacy bool `json:"legacy,omitempty"`
@@ -383,6 +401,19 @@ type Config struct {
 // ListConfigResponse is the response body for listing the configs
 type ListConfigResponse struct {
 	Configs []*Config `json:"configs"`
+}
+
+// SecretSummary names a Secret a config's properties may come from: its type and
+// keys, never what they hold.
+type SecretSummary struct {
+	Name string   `json:"name"`
+	Type string   `json:"type"`
+	Keys []string `json:"keys"`
+}
+
+// ListSecretsResponse lists the Secrets where a config is made.
+type ListSecretsResponse struct {
+	Secrets []*SecretSummary `json:"secrets"`
 }
 
 // ListConfigTemplateResponse is the response body for listing the config templates

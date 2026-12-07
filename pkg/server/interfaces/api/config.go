@@ -97,6 +97,52 @@ func (s *config) GetWebServiceRoute() *restful.WebService {
 	return ws
 }
 
+// ConfigSecrets returns the web service listing the Secrets a shared config may read
+func ConfigSecrets() Interface {
+	return &configSecrets{}
+}
+
+type configSecrets struct {
+	ConfigService service.ConfigService `inject:""`
+	RbacService   service.RBACService   `inject:""`
+}
+
+func (s *configSecrets) GetWebServiceRoute() *restful.WebService {
+	ws := new(restful.WebService)
+	ws.Path(versionPrefix+"/config_secrets").
+		Consumes(restful.MIME_XML, restful.MIME_JSON).
+		Produces(restful.MIME_JSON, restful.MIME_XML).
+		Doc("api for the Secrets a shared config may read its properties from")
+
+	ws.Route(ws.GET("/").To(s.listSecrets).
+		Doc("list the Secrets of the system namespace, as the user may see them: names, types and keys").
+		Metadata(restfulspec.KeyOpenAPITags, []string{"config"}).
+		Filter(s.RbacService.CheckPerm("config", "create")).
+		Returns(200, "OK", apis.ListSecretsResponse{}).
+		Returns(403, "Forbidden", bcode.Bcode{}).
+		Writes(apis.ListSecretsResponse{}))
+
+	ws.Filter(authCheckFilter)
+	return ws
+}
+
+func (s *configSecrets) listSecrets(req *restful.Request, res *restful.Response) {
+	writeSecrets(req, res, s.ConfigService, service.NoProject)
+}
+
+// writeSecrets lists the Secrets where a project's or a shared config is made.
+func writeSecrets(req *restful.Request, res *restful.Response, svc service.ConfigService, project string) {
+	secrets, err := svc.ListSecrets(req.Request.Context(), project)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(apis.ListSecretsResponse{Secrets: secrets}); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+}
+
 // ConfigTemplate returns config web service
 func ConfigTemplate() Interface {
 	return &configTemplate{}

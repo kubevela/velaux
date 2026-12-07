@@ -53,6 +53,7 @@ type ConfigService interface {
 	CreateConfigDistribution(ctx context.Context, project string, req apis.CreateConfigDistributionRequest) error
 	DeleteConfigDistribution(ctx context.Context, project, name string) error
 	ListConfigDistributions(ctx context.Context, project string) ([]*config.Distribution, error)
+	ListSecrets(ctx context.Context, project string) ([]*apis.SecretSummary, error)
 }
 
 var (
@@ -151,6 +152,10 @@ func (u *configServiceImpl) GetTemplate(ctx context.Context, tem config.Namespac
 		}
 		return nil, err
 	}
+	ct, err := u.templateCR(getCtx, tem)
+	if err != nil {
+		return nil, err
+	}
 	defaultUISchema := configTemplateUISchema(ctx, template)
 	t := &apis.ConfigTemplateDetail{
 		ConfigTemplate: apis.ConfigTemplate{
@@ -161,6 +166,8 @@ func (u *configServiceImpl) GetTemplate(ctx context.Context, tem config.Namespac
 			Scope:       template.Scope,
 			Sensitive:   template.Sensitive,
 			CreateTime:  template.CreateTime,
+			// A template with no ConfigTemplate is a legacy ConfigMap.
+			Legacy: ct == nil,
 		},
 		APISchema: template.Schema,
 		// TODO: Support to define the custom UI schema in the template cue script.
@@ -192,8 +199,8 @@ func (u *configServiceImpl) CreateConfig(ctx context.Context, project string, re
 	if exist || existing != nil {
 		return nil, bcode.ErrConfigExist
 	}
-	var properties = make(map[string]interface{})
-	if err := json.Unmarshal([]byte(req.Properties), &properties); err != nil {
+	properties, err := u.configProperties(ctx, ns, req.Properties, req.PropertiesFrom)
+	if err != nil {
 		return nil, err
 	}
 	if req.Template.Namespace == "" {
@@ -205,20 +212,25 @@ func (u *configServiceImpl) CreateConfig(ctx context.Context, project string, re
 	if req.Template.Namespace != GlobalConfigNamespace && req.Template.Namespace != ns {
 		return nil, bcode.ErrTemplateNamespaceNotAllowed
 	}
-	ct, err := u.templateCR(ctx, config.NamespacedName(req.Template))
+	// The templates VelaUX offers are read as VelaUX: a project's members may not read
+	// the system namespace's.
+	ct, err := u.templateCR(checkCtx, config.NamespacedName(req.Template))
 	if err != nil {
 		return nil, err
 	}
 	if ct != nil {
 		tpl := config.NamespacedName{Name: ct.Name, Namespace: ct.Namespace}
-		if err := u.validateConfigCR(ctx, tpl, ct.Spec.Sensitive, req.Name, ns, properties); err != nil {
+		if err := u.validateConfigCR(checkCtx, tpl, ct.Spec.Sensitive && req.PropertiesFrom == nil, req.Name, ns, properties); err != nil {
 			return nil, err
 		}
-		c, err := u.writeConfigCR(ctx, tpl, nil, req.Name, ns, req.Alias, req.Description, properties)
+		c, err := u.writeConfigCR(ctx, tpl, nil, req.Name, ns, req.Alias, req.Description, properties, req.PropertiesFrom)
 		if err != nil {
 			return nil, err
 		}
 		return u.sensitiveTemplates().readConfigCR(ctx, project, *c, true)
+	}
+	if req.PropertiesFrom != nil {
+		return nil, bcode.ErrPropertiesFromNeedsConfig
 	}
 	configItem, err := u.Factory.ParseConfig(ctx, config.NamespacedName(req.Template), config.Metadata{
 		NamespacedName: config.NamespacedName{Name: req.Name, Namespace: ns},
@@ -253,6 +265,9 @@ func (u *configServiceImpl) UpdateConfig(ctx context.Context, project string, na
 		return u.updateConfigCR(ctx, project, c, req)
 	}
 
+	if req.PropertiesFrom != nil {
+		return nil, bcode.ErrPropertiesFromNeedsConfig
+	}
 	it, err := u.Factory.GetConfig(ctx, ns, name, false)
 	if err != nil {
 		if errors.Is(err, config.ErrSensitiveConfig) {

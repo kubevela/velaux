@@ -33,6 +33,7 @@ import (
 	"github.com/oam-dev/kubevela/pkg/config"
 
 	apis "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
+	"github.com/kubevela/velaux/pkg/server/utils"
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
 )
 
@@ -142,9 +143,10 @@ func (u *configServiceImpl) validateConfigCR(ctx context.Context, tpl config.Nam
 	return err
 }
 
-// writeConfigCR creates or updates a Config of the template tpl.
+// writeConfigCR creates or updates a Config of the template tpl, with its
+// properties inline or, when from names a Secret, read from there.
 func (u *configServiceImpl) writeConfigCR(ctx context.Context, tpl config.NamespacedName, existing *configv1alpha1.Config,
-	name, namespace, alias, description string, properties map[string]interface{}) (*configv1alpha1.Config, error) {
+	name, namespace, alias, description string, properties map[string]interface{}, from *apis.PropertiesFrom) (*configv1alpha1.Config, error) {
 	raw, err := json.Marshal(properties)
 	if err != nil {
 		return nil, err
@@ -156,7 +158,10 @@ func (u *configServiceImpl) writeConfigCR(ctx context.Context, tpl config.Namesp
 		// including spelling out a namespace it left to the default.
 		c.Spec.TemplateRef = &configv1alpha1.ConfigTemplateReference{Name: tpl.Name, Namespace: tpl.Namespace}
 	}
-	c.Spec.Properties = &runtime.RawExtension{Raw: raw}
+	c.Spec.Properties, c.Spec.PropertiesFrom = &runtime.RawExtension{Raw: raw}, nil
+	if from != nil {
+		c.Spec.Properties, c.Spec.PropertiesFrom = nil, propertiesReference(from)
+	}
 	c.Spec.Alias, c.Spec.Description = alias, description
 	if existing == nil {
 		err = u.KubeClient.Create(ctx, c)
@@ -178,8 +183,10 @@ func (u *configServiceImpl) sensitiveTemplates() *sensitiveTemplates {
 }
 
 // of reads the template a Config renders against: a ConfigTemplate, or else the
-// legacy ConfigMap of that name, as the Config controller resolves it.
+// legacy ConfigMap of that name, as the Config controller resolves it. It reads as
+// VelaUX, since a project's members may not read the system namespace's templates.
 func (s *sensitiveTemplates) of(ctx context.Context, c configv1alpha1.Config) (bool, error) {
+	ctx = utils.AsVelaUXAdmin(ctx)
 	if c.Spec.TemplateRef == nil {
 		return false, nil
 	}
@@ -235,6 +242,9 @@ func convertConfigCR(project string, c configv1alpha1.Config, withProperties boo
 	if c.Spec.TemplateRef != nil {
 		out.Template = config.NamespacedName{Name: c.Spec.TemplateRef.Name, Namespace: c.Spec.TemplateRef.Namespace}
 	}
+	if from := c.Spec.PropertiesFrom; from != nil {
+		out.PropertiesFrom = &apis.PropertiesFrom{SecretRef: apis.SecretKeyRef{Name: from.SecretRef.Name, Key: from.SecretRef.Key}}
+	}
 	for _, cond := range c.Status.Conditions {
 		if cond.Message != "" {
 			out.Message = cond.Message
@@ -251,8 +261,8 @@ func convertConfigCR(project string, c configv1alpha1.Config, withProperties boo
 
 // updateConfigCR replaces a Config's properties, alias and description.
 func (u *configServiceImpl) updateConfigCR(ctx context.Context, project string, c *configv1alpha1.Config, req apis.UpdateConfigRequest) (*apis.Config, error) {
-	var properties = make(map[string]interface{})
-	if err := json.Unmarshal([]byte(req.Properties), &properties); err != nil {
+	properties, err := u.configProperties(ctx, c.Namespace, req.Properties, req.PropertiesFrom)
+	if err != nil {
 		return nil, err
 	}
 	if c.Spec.TemplateRef == nil {
@@ -264,17 +274,20 @@ func (u *configServiceImpl) updateConfigCR(ctx context.Context, project string, 
 	if tplNamespace == "" {
 		tplNamespace = GlobalConfigNamespace
 	}
-	tpl, err := u.Factory.LoadTemplate(ctx, c.Spec.TemplateRef.Name, tplNamespace)
+	// The template is read as VelaUX, which offers it: a project's members may not read
+	// the system namespace's.
+	tplCtx := utils.AsVelaUXAdmin(ctx)
+	tpl, err := u.Factory.LoadTemplate(tplCtx, c.Spec.TemplateRef.Name, tplNamespace)
 	if err != nil {
 		if errors.Is(err, config.ErrTemplateNotFound) {
 			return nil, bcode.ErrTemplateNotFound
 		}
 		return nil, err
 	}
-	if err := u.validateConfigCR(ctx, tpl.NamespacedName, tpl.Sensitive, c.Name, c.Namespace, properties); err != nil {
+	if err := u.validateConfigCR(tplCtx, tpl.NamespacedName, tpl.Sensitive && req.PropertiesFrom == nil, c.Name, c.Namespace, properties); err != nil {
 		return nil, err
 	}
-	updated, err := u.writeConfigCR(ctx, tpl.NamespacedName, c, c.Name, c.Namespace, req.Alias, req.Description, properties)
+	updated, err := u.writeConfigCR(ctx, tpl.NamespacedName, c, c.Name, c.Namespace, req.Alias, req.Description, properties, req.PropertiesFrom)
 	if err != nil {
 		if errors.Is(err, config.ErrTemplateNotFound) {
 			return nil, bcode.ErrTemplateNotFound

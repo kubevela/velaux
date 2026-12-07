@@ -285,6 +285,15 @@ func (n *project) GetWebServiceRoute() *restful.WebService {
 		Returns(400, "Bad Request", bcode.Bcode{}).
 		Writes(apis.ListConfigResponse{}))
 
+	ws.Route(ws.GET("/{projectName}/config_secrets").To(n.getConfigSecrets).
+		Doc("list the Secrets of the project's namespace, as the user may see them: names, types and keys").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Filter(n.RbacService.CheckPerm("project/config", "create")).
+		Param(ws.PathParameter("projectName", "identifier of the project").DataType("string").Required(true)).
+		Returns(200, "OK", apis.ListSecretsResponse{}).
+		Returns(403, "Forbidden", bcode.Bcode{}).
+		Writes(apis.ListSecretsResponse{}))
+
 	ws.Route(ws.POST("/{projectName}/configs").To(n.createConfig).
 		Doc("create a config in a project").
 		Metadata(restfulspec.KeyOpenAPITags, tags).
@@ -798,6 +807,10 @@ func (n *project) getConfigTemplate(req *restful.Request, res *restful.Response)
 		bcode.ReturnError(req, res, err)
 		return
 	}
+}
+
+func (n *project) getConfigSecrets(req *restful.Request, res *restful.Response) {
+	writeSecrets(req, res, n.ConfigService, req.PathParameter("projectName"))
 }
 
 func (n *project) getConfigs(req *restful.Request, res *restful.Response) {

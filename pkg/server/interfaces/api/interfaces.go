@@ -113,6 +113,7 @@ func InitAPIBean(mode string) []interface{} {
 	// Config management
 	RegisterAPI(Config())
 	RegisterAPI(ConfigTemplate())
+	RegisterAPI(ConfigSecrets())
 
 	// Resources
 	RegisterAPI(NewCluster())
