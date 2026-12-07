@@ -85,7 +85,7 @@ e2e-server-test-build:
 
 .PHONY: e2e-server-test-run
 e2e-server-test-run:
-	cd e2e-test && $(E2E_SERVER_TEST_BIN) -test.v -test.coverprofile=/tmp/e2e_apiserver_test.out
+	cd e2e-test && $(E2E_SERVER_TEST_BIN) -test.v -test.timeout=10m -test.coverprofile=/tmp/e2e_apiserver_test.out
 	@$(OK) tests pass
 
 # NOTE:: use this for local testing if on Mac because of gomonkey package issues

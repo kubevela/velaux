@@ -66,8 +66,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-unit-${{ hashFiles('**/go.sum') }}
-          restore-keys: go-${{ runner.os }}-unit-
+          key: go-${{ runner.os }}-unit-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-unit-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-unit-
 
       - name : Set up MySQL
         uses: mirromutth/mysql-action@v1.1
@@ -103,7 +105,7 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-unit-${{ hashFiles('**/go.sum') }}
+          key: go-${{ runner.os }}-unit-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
 
       - name: Upload coverage report
         uses: codecov/codecov-action@d9f34f8cd5cb3b3eb79b3e4b5dae3a16df499a70
@@ -118,6 +120,7 @@ jobs:
     # env, so the version is repeated here: bump both, and the required check.
     name: server-e2e-tests (v1.26)
     runs-on: ubuntu-22.04
+    timeout-minutes: 40
     needs: [ detect-noop ]
     if: needs.detect-noop.outputs.noop != 'true'
     env:
@@ -146,8 +149,10 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}
-          restore-keys: go-${{ runner.os }}-e2e-
+          key: go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-e2e-
 
       # Compiles while the image builds and the clusters start; "Wait for the e2e test build" collects it.
       - name: Start the e2e test build
@@ -244,4 +249,4 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}
+          key: go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
