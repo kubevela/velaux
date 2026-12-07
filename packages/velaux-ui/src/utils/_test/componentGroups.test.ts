@@ -32,4 +32,17 @@ describe('component type groups', () => {
       { label: 'kserve/v1alpha1/inference-service', value: 'kserve/v1alpha1/inference-service' },
     ]);
   });
+
+  it('offers a type whose addon is not enabled disabled, saying why', () => {
+    const addons = { enabled: ['fluxcd'], reason: (a: string) => `Enable the ${a} addon to use this` };
+    const groups = transComponentDefinitions([{ name: 'scaled-job', requiresAddon: 'keda' } as any], 'current', addons);
+    assert.deepEqual(groups[0].children, [
+      { label: 'scaled-job (Enable the keda addon to use this)', value: 'scaled-job', disabled: true },
+    ]);
+    const on = transComponentDefinitions([{ name: 'scaled-job', requiresAddon: 'keda' } as any], 'current', {
+      ...addons,
+      enabled: ['keda'],
+    });
+    assert.deepEqual(on[0].children, [{ label: 'scaled-job', value: 'scaled-job' }]);
+  });
 });

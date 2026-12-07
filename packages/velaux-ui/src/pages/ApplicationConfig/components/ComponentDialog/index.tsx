@@ -1,4 +1,6 @@
 import { Grid, Field, Form, Message, Button, Input, Select, Card, Loading } from '@alifd/next';
+import { enabledAddonNames } from '../../../../utils/enabledAddons';
+import { pickerAddons } from '../../../../components/RequiresAddon';
 import { connect } from 'dva';
 import { Link } from 'dva/router';
 import _ from 'lodash';
@@ -77,6 +79,8 @@ type State = {
   editComponent?: ApplicationComponent;
   loading: boolean;
   propertiesMode: string;
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 
 @connect()
@@ -137,6 +141,7 @@ class ComponentDialog extends React.Component<Props, State> {
   };
 
   componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
     this.loadExpressionEnv();
     const { isEditComponent, dispatch, appName, project } = this.props;
     if (isEditComponent) {
@@ -428,7 +433,11 @@ class ComponentDialog extends React.Component<Props, State> {
                           },
                         ],
                       })}
-                      dataSource={transComponentDefinitions(componentDefinitions, i18n.t('current'))}
+                      dataSource={transComponentDefinitions(
+                        componentDefinitions,
+                        i18n.t('current'),
+                        pickerAddons(this.state.enabledAddons)
+                      )}
                       onChange={(item: string) => {
                         this.removeProperties();
                         this.field.setValue('componentType', item);

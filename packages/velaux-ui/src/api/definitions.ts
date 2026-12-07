@@ -131,12 +131,12 @@ export function detailSourceDefinition(params: { project: string; name: string; 
   }).then((res) => res);
 }
 
-export function getTraitDefinitions(params: { project: string; appliedWorkload: string; namespaces?: string[] }) {
+export function getTraitDefinitions(params: { project: string; componentType: string; namespaces?: string[] }) {
   const _url = base + definition;
   return get(_url, {
     params: {
       type: 'trait',
-      appliedWorkload: params.appliedWorkload,
+      componentType: params.componentType,
       namespaces: params.namespaces?.join(','),
       ...inProject(params.project),
     },

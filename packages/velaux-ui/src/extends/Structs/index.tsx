@@ -1,11 +1,13 @@
 import type { Rule } from '@alifd/field';
-import { Form, Field, Button } from '@alifd/next';
+import { Form, Field, Button, Select } from '@alifd/next';
 import React from 'react';
 
 import UISchema from '../../components/UISchema';
 import type { Scope, ExpressionContext } from '../../components/UISchema';
 import type { UIParam, GroupOption } from '@velaux/data';
 import ArrayItemGroup from '../ArrayItemGroup';
+import i18n from '../../i18n';
+import { chosenOption, optionParams, splitOptions } from '../../utils/oneOf';
 
 import './index.less';
 import { If } from '../../components/If';
@@ -39,6 +41,8 @@ type State = {
 
 type StructItemProps = {
   option?: string[];
+  // options are every branch of a list of +ui:oneOf structs.
+  options?: GroupOption[];
   param?: UIParam[];
   id: string;
   init: any;
@@ -77,7 +81,9 @@ class StructItem extends React.Component<StructItemProps> {
     params.map((p) => {
       if (!p.disable && p.uiType != 'Ignore' && p.uiType != 'InnerGroup') {
         if (
-          ['Structs', 'Strings', 'CertBase64', 'Group', 'ImageInput', 'K8sObjectsCode', 'KV'].indexOf(p.uiType) > -1
+          ['Structs', 'Strings', 'CertBase64', 'Group', 'ImageInput', 'K8sObjectsCode', 'KV', 'YAML'].indexOf(
+            p.uiType
+          ) > -1
         ) {
           count += 3;
         } else {
@@ -93,7 +99,10 @@ class StructItem extends React.Component<StructItemProps> {
   render() {
     const { option, param, id, init, labelTitle } = this.props;
     let uiSchemas = param;
-    if (option && option.length > 0) {
+    const chosen = this.props.options?.find((o) => o.keys === option);
+    if (chosen) {
+      uiSchemas = optionParams(param, chosen, this.props.options || []);
+    } else if (option && option.length > 0) {
       const paramMap =
         param &&
         param.reduce((pre: any, next) => {
@@ -191,29 +200,13 @@ class Structs extends React.Component<Props, State> {
   initValue = () => {
     const { value, parameterGroupOption } = this.props;
     if (value) {
-      const keyMap = new Map();
-      let firstOption: GroupOption | undefined = undefined;
-      if (parameterGroupOption) {
-        parameterGroupOption.map((item) => {
-          if (item && item.keys) {
-            if (!firstOption) {
-              firstOption = item;
-            }
-            keyMap.set(item.keys.sort().join(), item);
-          }
-        });
-      }
       const structList: any[] = [];
       value.map((item: any, index: number) => {
         const key = Date.now().toString() + index;
-        const valueKeys: string[] = [];
-        for (const itemkey in item) {
-          valueKeys.push(itemkey);
-        }
-        const option = keyMap.get(valueKeys.sort().join());
         structList.push({
           key,
-          option: option?.keys || firstOption?.keys,
+          // An item is drawn with the fields of the branch it was written for.
+          option: parameterGroupOption?.length ? chosenOption(parameterGroupOption, item)?.keys : undefined,
           value: value,
         });
         this.field.setValue('struct' + key, item);
@@ -331,6 +324,7 @@ class Structs extends React.Component<Props, State> {
                   key={struct.key}
                   init={init}
                   option={struct.option}
+                  options={parameterGroupOption}
                   param={param}
                   labelTitle={labelTitle}
                   mode={this.props.mode}
@@ -360,12 +354,24 @@ class Structs extends React.Component<Props, State> {
 
           <If condition={parameterGroupOption.length !== 0}>
             <Button.Group>
-              {parameterGroupOption?.map((item) => (
+              {splitOptions(parameterGroupOption).common.map((item) => (
                 <Button type="secondary" key={item.keys.join(',')} onClick={() => this.addStructPlanItem(item)}>
                   {item.label || item.keys.join(':')}
                 </Button>
               ))}
             </Button.Group>
+            <If condition={splitOptions(parameterGroupOption).more.length > 0}>
+              <Select
+                className="struct-plan-more"
+                placeholder={i18n.t('More')}
+                value={undefined}
+                style={{ marginLeft: 8, width: 160, textAlign: 'left' }}
+                onChange={(label: string) =>
+                  this.addStructPlanItem(parameterGroupOption.find((o) => o.label === label))
+                }
+                dataSource={splitOptions(parameterGroupOption).more.map((o) => ({ label: o.label, value: o.label }))}
+              />
+            </If>
           </If>
         </div>
       </div>

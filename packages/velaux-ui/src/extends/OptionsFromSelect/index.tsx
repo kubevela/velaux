@@ -4,6 +4,8 @@ import React from 'react';
 import { getClusterList } from '../../api/cluster';
 import { getConfigs } from '../../api/config';
 import { getEnvs } from '../../api/env';
+import { getChartVersions } from '../../api/repository';
+import { chartPrefix, chartSource, matchingVersions, versionOptions } from '../../utils/chartSource';
 import { locale } from '../../utils/locale';
 
 type Props = {
@@ -12,8 +14,8 @@ type Props = {
   onChange?: (value: any) => void;
   disabled?: boolean;
   placeholder?: string;
-  // source names where the choices come from: configs:<template>, clusters or
-  // envs.
+  // source names where the choices come from: configs:<template>, clusters,
+  // envs, or chart:<repoURL>/<chart> for a chart's versions.
   source: string;
 };
 
@@ -24,8 +26,10 @@ type State = {
 
 type Named = { name: string; alias?: string };
 
+type ChartVersions = { versions?: Array<{ version: string }> };
+
 // optionsSources are the sources an optionsFrom hint may name.
-export const optionsSources = ['configs:', 'clusters', 'envs'];
+export const optionsSources = ['configs:', 'clusters', 'envs', chartPrefix];
 
 export function isOptionsSource(source?: string): boolean {
   return !!source && optionsSources.some((s) => (s.endsWith(':') ? source.startsWith(s) : source === s));
@@ -47,7 +51,16 @@ class OptionsFromSelect extends React.Component<Props, State> {
     const { source } = this.props;
     let items: Named[] = [];
     try {
-      if (source.startsWith('configs:')) {
+      const chart = chartSource(source);
+      if (chart?.listable) {
+        const res: ChartVersions = await getChartVersions({
+          url: chart.repoURL,
+          repoType: 'helm',
+          chart: chart.chart,
+          customError: true,
+        });
+        items = versionOptions(res?.versions || [], '').map((v) => ({ name: v }));
+      } else if (source.startsWith('configs:')) {
         const res: any = await getConfigs(source.substring('configs:'.length));
         items = res?.configs || [];
       } else if (source === 'clusters') {
@@ -66,8 +79,29 @@ class OptionsFromSelect extends React.Component<Props, State> {
   };
 
   render() {
-    const { id, value, onChange, disabled, placeholder } = this.props;
+    const { id, value, onChange, disabled, placeholder, source } = this.props;
     const { options, loading } = this.state;
+    if (source.startsWith(chartPrefix)) {
+      // A version stays free text, for a range or a chart the index lacks.
+      return (
+        <Select.AutoComplete
+          id={id}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          placeholder={placeholder}
+          locale={locale().Select}
+          dataSource={matchingVersions(
+            options.map((o) => o.value),
+            value
+          )}
+          filterLocal={false}
+          state={loading ? 'loading' : undefined}
+          hasClear
+          style={{ width: '100%' }}
+        />
+      );
+    }
     return (
       <Select
         id={id}

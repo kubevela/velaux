@@ -1,4 +1,6 @@
 import { Grid, Field, Form, Select, Message, Button, Input, Icon, Card, Loading } from '@alifd/next';
+import { enabledAddonNames } from '../../../../utils/enabledAddons';
+import { pickerAddons } from '../../../../components/RequiresAddon';
 import { connect } from 'dva';
 import { Link } from 'dva/router';
 import React from 'react';
@@ -63,6 +65,8 @@ type State = {
   podDisruptive?: any;
   component?: ApplicationComponent;
   propertiesMode: 'native' | 'code';
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 @connect()
 class TraitDialog extends React.Component<Props, State> {
@@ -122,6 +126,7 @@ class TraitDialog extends React.Component<Props, State> {
   };
 
   componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
     this.loadExpressionEnv();
     this.onGetComponentInfo(() => {
       this.onGetTraitDefinitions();
@@ -172,7 +177,7 @@ class TraitDialog extends React.Component<Props, State> {
     if (component?.definition) {
       getTraitDefinitions({
         project: this.props.project,
-        appliedWorkload: component?.definition.workload.type,
+        componentType: component.type,
         namespaces: deployNamespaces(this.props.envbinding),
       }).then((res: { definitions?: DefinitionBase[] }) => {
         if (res) {
@@ -260,7 +265,8 @@ class TraitDialog extends React.Component<Props, State> {
 
   transTraitDefinitions() {
     const { traitDefinitions } = this.state;
-    return (traitDefinitions || []).filter(isUsable).map((item) => definitionOption(item, i18n.t('current')));
+    const addons = pickerAddons(this.state.enabledAddons);
+    return (traitDefinitions || []).filter(isUsable).map((item) => definitionOption(item, i18n.t('current'), addons));
   }
 
   // onDetailsTraitDefinition loads a trait type's form, at the version it is

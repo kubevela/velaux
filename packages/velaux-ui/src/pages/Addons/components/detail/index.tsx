@@ -52,6 +52,7 @@ import type {
 } from '@velaux/data';
 import { UpgradeAcknowledgeDialog } from '../../../../components/UpgradeAcknowledgeDialog';
 import { addonDocsURL } from '../../../../utils/addonDocs';
+import { forgetEnabledAddons } from '../../../../utils/enabledAddons';
 import { locale } from '../../../../utils/locale';
 
 import 'github-markdown-css/github-markdown-light.css';
@@ -199,6 +200,10 @@ class AddonDetailDialog extends React.Component<Props, State> {
       .then((res: AddonStatus) => {
         if (!res) {
           return;
+        }
+        if (this.state.status && res.phase !== this.state.status) {
+          // Forms that require this addon read the enabled addons afresh.
+          forgetEnabledAddons();
         }
         if ((res.phase == 'enabling' || res.phase === 'disabling') && !this.statusLoop) {
           this.statusLoop = true;
@@ -708,6 +713,7 @@ class AddonDetailDialog extends React.Component<Props, State> {
                       }}
                       ref={this.uiSchemaRef}
                       mode={this.state.mode}
+                      providedAddons={(addonDetailInfo?.dependencies || []).map((d) => d.name)}
                     />
                   )}
                 </Row>

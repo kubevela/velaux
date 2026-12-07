@@ -1,4 +1,7 @@
 import { Card, Form, Grid, Message, Button, Select, Input, Field, Loading } from '@alifd/next';
+import { enabledAddonNames } from '../../../../utils/enabledAddons';
+import { pickerAddons } from '../../../../components/RequiresAddon';
+import { pickerOption } from '../../../../utils/requiresAddon';
 import React from 'react';
 import {
   AiOutlineFileDone,
@@ -76,6 +79,8 @@ type State = {
   definitionDetailLoading: boolean;
   definitions?: DefinitionBase[];
   propertiesMode: 'native' | 'code';
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 
 @connect()
@@ -175,6 +180,7 @@ class PolicyDialog extends React.Component<Props, State> {
   }
 
   componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
     this.setUISchemaContext();
     const { policy } = this.props;
     if (policy) {
@@ -439,14 +445,11 @@ class PolicyDialog extends React.Component<Props, State> {
   };
 
   buildPolicyTypeOptions = () => {
-    const { definitions } = this.state;
-    const options: { label: string; value: string }[] = [];
-    definitions?.filter(isUsable).map((definition) => {
-      if (definition.name != 'override' && definition.name != 'topology') {
-        options.push({ label: definition.type || definition.name, value: definition.type || definition.name });
-      }
-    });
-    return options;
+    const { definitions, enabledAddons } = this.state;
+    const addons = pickerAddons(enabledAddons);
+    return (definitions || [])
+      .filter((definition) => isUsable(definition) && definition.name != 'override' && definition.name != 'topology')
+      .map((definition) => pickerOption(definition, addons.enabled, addons.reason, i18n.t('current')));
   };
 
   getEnvNameFromWorkflow = (workflowName: string) => {

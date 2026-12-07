@@ -29,6 +29,7 @@ module.exports = {
 
     fallback: {
       buffer: false,
+      crypto: false,
       fs: false,
       stream: false,
       http: false,

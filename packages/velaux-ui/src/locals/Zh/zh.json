@@ -1279,5 +1279,6 @@
   "Service account, set by the install": "服务账号，由安装设置",
   "Made by the install for its token integrations. Disabling it here holds; to remove it, drop it from the install's tokenIntegrations.": "由安装为其令牌集成创建。在此禁用会保持生效；如需移除，请从安装的 tokenIntegrations 中删除。",
   "Changed only by the install": "只能通过安装修改",
-  "Set by the install: change it in the install's tokenIntegrations.": "由安装设置：请在安装的 tokenIntegrations 中修改。"
+  "Set by the install: change it in the install's tokenIntegrations.": "由安装设置：请在安装的 tokenIntegrations 中修改。",
+  "Enable the {{addon}} addon to use this": "启用 {{addon}} 插件后可用"
 }

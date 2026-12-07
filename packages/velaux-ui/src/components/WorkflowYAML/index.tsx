@@ -48,7 +48,6 @@ export const WorkflowYAML = (props: Props) => {
           }}
           value={content}
           language="yaml"
-          theme="hc-black"
           containerId={id}
         />
       </div>

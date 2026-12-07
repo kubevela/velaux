@@ -1,4 +1,7 @@
 import { Card, Field, Form, Grid, Input, Loading, Message, Select, Button, Table } from '@alifd/next';
+import { enabledAddonNames } from '../../../../utils/enabledAddons';
+import { requiresAddonReason } from '../../../../components/RequiresAddon';
+import { pickerOption } from '../../../../utils/requiresAddon';
 import React from 'react';
 import { connect } from 'dva';
 
@@ -61,6 +64,8 @@ type State = {
   loading: boolean;
   saving: boolean;
   expressionEnv?: ExpressionEnv;
+  // enabledAddons are the addons enabled, for the types that require one.
+  enabledAddons?: string[];
 };
 
 @connect()
@@ -116,6 +121,7 @@ class SourceDialog extends React.Component<Props, State> {
   };
 
   componentDidMount() {
+    enabledAddonNames().then((enabledAddons) => this.setState({ enabledAddons }));
     const { dispatch, appName, project, source } = this.props;
     if (dispatch) {
       dispatch({ type: 'uischema/setAppName', payload: appName });
@@ -257,7 +263,9 @@ class SourceDialog extends React.Component<Props, State> {
                     })}
                     locale={locale().Select}
                     showSearch
-                    dataSource={definitions.map((d) => ({ label: d.type || d.name, value: d.type || d.name }))}
+                    dataSource={definitions.map((d) =>
+                      pickerOption(d, this.state.enabledAddons, requiresAddonReason, i18n.t('current'))
+                    )}
                   />
                 </Form.Item>
               </Col>

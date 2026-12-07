@@ -26,6 +26,9 @@ export interface DefinitionBase {
   ownerAddon: string;
   workloadType: string;
   category?: string;
+  // requiresAddon names the addon the definition only works with: pickers
+  // offer it disabled until that addon is enabled.
+  requiresAddon?: string;
 
   component?: any;
   trait?: {

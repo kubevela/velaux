@@ -63,6 +63,7 @@ func (d *definition) GetWebServiceRoute() *restful.WebService {
 		Param(ws.QueryParameter("type", "query the definition type").DataType("string").Required(true).PossibleValues([]string{"component", "trait", "workflowstep", "policy", "source"})).
 		Param(ws.QueryParameter("queryAll", "query all definitions include hidden in UI").DataType("boolean").DefaultValue("false")).
 		Param(ws.QueryParameter("appliedWorkload", "if specified, query the trait definition applied to the workload").DataType("string")).
+		Param(ws.QueryParameter("componentType", "if specified, query the trait definitions KubeVela admits on a component of this type").DataType("string")).
 		Param(ws.QueryParameter("ownerAddon", "query by which addon created the definition").DataType("string")).
 		Param(ws.QueryParameter("scope", "query by the specified scope like WorkflowRun or Application").DataType("string")).
 		Param(ws.QueryParameter("namespaces", "comma-separated namespaces to report each definition's usability in, as unusableIn").DataType("string")).
@@ -170,6 +171,7 @@ func (d *definition) listDefinitions(req *restful.Request, res *restful.Response
 		Project:          req.QueryParameter("project"),
 		Type:             req.QueryParameter("type"),
 		AppliedWorkloads: req.QueryParameter("appliedWorkload"),
+		ComponentType:    req.QueryParameter("componentType"),
 		OwnerAddon:       req.QueryParameter("ownerAddon"),
 		Scope:            req.QueryParameter("scope"),
 		QueryAll:         queryAll,

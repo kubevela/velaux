@@ -53,6 +53,8 @@ export function getChartVersions(params: {
   chart: string;
   secretName?: string;
   project?: string;
+  // customError leaves a failed read to the caller, with no error shown.
+  customError?: boolean;
 }) {
   const url = baseURL + repository + '/chart/versions';
   return get(url, {
@@ -63,6 +65,7 @@ export function getChartVersions(params: {
       chart: params.chart,
       project: params.project,
     },
+    customError: params.customError,
   }).then((res) => res);
 }
 
