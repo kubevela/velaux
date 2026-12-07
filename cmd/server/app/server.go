@@ -125,21 +125,29 @@ func Run(s *options.ServerRunOptions) error {
 	var term = make(chan os.Signal, 1)
 	signal.Notify(term, os.Interrupt, syscall.SIGTERM)
 
-	select {
-	case <-term:
-		klog.Infof("Received SIGTERM, exiting gracefully...")
-		// Requests under way are answered before the server returns.
-		cancel()
-		select {
-		case <-stopped:
-		case <-time.After(25 * time.Second):
-		}
-	case err := <-errChan:
-		klog.Errorf("Received an error: %s, exiting gracefully...", err.Error())
+	if err := awaitShutdown(term, errChan, cancel, stopped, 25*time.Second); err != nil {
 		return err
 	}
 	klog.Infof("See you next time!")
 	return nil
+}
+
+// awaitShutdown waits for a signal or a server error. On a signal it stops the
+// server and waits up to grace for requests under way to be answered.
+func awaitShutdown(term <-chan os.Signal, errs <-chan error, cancel func(), stopped <-chan struct{}, grace time.Duration) error {
+	select {
+	case <-term:
+		klog.Infof("Received SIGTERM, exiting gracefully...")
+		cancel()
+		select {
+		case <-stopped:
+		case <-time.After(grace):
+		}
+		return nil
+	case err := <-errs:
+		klog.Errorf("Received an error: %s, exiting gracefully...", err.Error())
+		return err
+	}
 }
 
 func run(ctx context.Context, s *options.ServerRunOptions, errChan chan error) error {
