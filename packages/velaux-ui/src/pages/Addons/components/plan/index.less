@@ -1,0 +1,62 @@
+.addon-plan {
+  margin: 16px 0;
+  padding: 16px;
+  background: #fff;
+  border: 1px solid #e6e8ec;
+  border-radius: 8px;
+
+  .addon-plan-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+  .addon-plan-heading {
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .addon-plan-title {
+    margin: 12px 0 4px;
+    color: #6b7280;
+    font-weight: 600;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .addon-plan-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    border-radius: 4px;
+    &:nth-child(even) {
+      background: #f4f6f9;
+    }
+    &.nested {
+      padding-left: 28px;
+    }
+  }
+  .addon-plan-prefix {
+    color: #6b7280;
+  }
+  .addon-plan-detail {
+    margin-left: 8px;
+    color: #8c8c8c;
+  }
+  .addon-plan-checked {
+    margin-top: 10px;
+    color: #6b7280;
+    font-size: 12px;
+  }
+  .addon-plan-error {
+    color: #c62828;
+  }
+}
+
+.addon-plan-summary {
+  margin-right: auto;
+  color: #4b5563;
+  &.unmet {
+    color: #c62828;
+  }
+}

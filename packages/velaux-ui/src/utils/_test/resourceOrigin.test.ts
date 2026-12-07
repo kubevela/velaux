@@ -23,6 +23,17 @@ describe('resourceOrigin', () => {
       resourceOrigin({ name: 'svc', component: 'payments-api', trait: 'AuxiliaryWorkload', latest: true }, components)
     ).to.deep.equal({ component: 'payments-api', type: 'webapp@v1.1.0' });
   });
+  it("names a crate's trait as the application writes it, not by its stored object", () => {
+    const withCrate: any[] = [
+      { name: 'web', componentType: 'webservice', traits: [{ type: 'cert-manager/v1alpha1/certificate' }] },
+    ];
+    expect(
+      resourceOrigin(
+        { name: 'web', component: 'web', trait: 'cert-manager-v1alpha1-certificate', latest: true },
+        withCrate
+      )
+    ).to.deep.equal({ component: 'web', type: 'webservice', trait: 'cert-manager/v1alpha1/certificate' });
+  });
   it('leaves the type out for a component the application no longer lists', () => {
     expect(resourceOrigin({ name: 'old', component: 'gone', latest: true }, components)).to.deep.equal({
       component: 'gone',

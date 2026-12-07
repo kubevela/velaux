@@ -156,7 +156,7 @@ func (c *CR2UX) syncAppCreatedByCLI(ctx context.Context, targetApp *v1beta1.Appl
 		// update cache
 		key := formatAppComposedName(targetApp.Name, targetApp.Namespace)
 		syncedVersion := getSyncedRevision(dsApp.Revision)
-		c.syncCache(key, syncedVersion, int64(len(dsApp.Targets)))
+		c.syncCache(key, syncedVersion, int64(len(dsApp.Targets)), addonOf(targetApp))
 		klog.Infof("application %s/%s revision %s synced successful", targetApp.Name, targetApp.Namespace, syncedVersion)
 	}
 

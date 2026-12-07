@@ -80,6 +80,10 @@ var (
 	// ErrAddonManagedByApplication means an Application installed the addon with
 	// its addon component, so the addon is changed there
 	ErrAddonManagedByApplication = NewBcode(400, 50023, "addon is managed by an application")
+
+	// ErrAddonUpgradeNeedsAcknowledgement means an upgrade crosses a breaking
+	// boundary the user has not accepted
+	ErrAddonUpgradeNeedsAcknowledgement = NewBcode(400, 50024, "")
 )
 
 // isGithubRateLimit check if error is github rate limit

@@ -40,6 +40,7 @@ import { BsArrowReturnRight, BsBox, BsDatabase, BsGearWideConnected } from 'reac
 
 import { StatusBadge } from '../StatusBadge';
 import type { Tone } from '../StatusBadge';
+import { compactType } from '../../utils/definitionType';
 import { traitState, traitStateCircle } from '../../utils/status';
 import { DefinitionLine, useInUseLabel } from './definition-line';
 import { sourcePhaseTone } from '../../pages/ApplicationStatus/components/ApplicationGraph/sources';
@@ -91,7 +92,7 @@ const ResourceOriginLine = ({ origin }: { origin: ResourceOrigin }) => {
           <div className="resource-origin-row resource-origin-trait">
             <BsArrowReturnRight className="resource-origin-lead" />
             <BsGearWideConnected />
-            <span className="resource-origin-type">{origin.trait}</span>
+            <span className="resource-origin-type">{compactType(origin.trait)}</span>
             <HealthDot healthy={origin.traitHealthy} pending={origin.traitPending} />
           </div>,
           traitOriginTooltip(origin, traitRevision)

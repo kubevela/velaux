@@ -23,6 +23,7 @@ import { If } from '../../../../components/If';
 import { Translation } from '../../../../components/Translation';
 import DefinitionPropertiesForm from '../../../../components/DefinitionPropertiesForm';
 import { propertiesRule } from '../../../../utils/definitionPlugin';
+import { formProperties } from '../../../../utils/formProperties';
 import i18n from '../../../../i18n';
 import { definitionOption } from '../../../../utils/utils';
 import type { ApplicationComponent, DefinitionDetail, Trait, DefinitionBase, EnvBinding } from '@velaux/data';
@@ -277,16 +278,13 @@ class TraitDialog extends React.Component<Props, State> {
       .catch(() => this.setState({ definitionLoading: false }));
   };
 
+  // setDefaultProperties fills the form once the type's schema arrives: an
+  // edited trait keeps its stored properties, a new one takes the defaults.
   setDefaultProperties = (definitionDetail: any) => {
-    const properties = definitionDetail.schema?.properties;
+    const stored = this.props.isEditTrait ? this.props.traitItem?.properties || {} : undefined;
+    const properties = formProperties(definitionDetail.schema, stored);
     if (properties) {
-      const defaultValues: Record<string, any> = {};
-      for (const key in properties) {
-        if (properties[key].default !== undefined) {
-          defaultValues[key] = properties[key].default;
-        }
-      }
-      this.field.setValues({ properties: defaultValues });
+      this.field.setValues({ properties });
     }
   };
 
@@ -405,6 +403,7 @@ class TraitDialog extends React.Component<Props, State> {
               >
                 <Select
                   className="select"
+                  showSearch
                   disabled={isEditTrait ? true : false}
                   placeholder={i18n.t('Please select').toString()}
                   {...init(`type`, {

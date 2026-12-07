@@ -34,6 +34,9 @@ import (
 type cached struct {
 	revision string
 	targets  int64
+	// addon is the addon the record was synced as belonging to, empty for a
+	// user's application.
+	addon string
 }
 
 // initCache will initialize the cache
@@ -66,7 +69,7 @@ func (c *CR2UX) initCache(ctx context.Context) error {
 		}
 
 		// we should check targets if we synced from app status
-		c.syncCache(key, revision, 0)
+		c.syncCache(key, revision, 0, app.Labels[model.LabelSyncAddon])
 	}
 	return nil
 }
@@ -107,7 +110,7 @@ func (c *CR2UX) shouldSyncMetaFromCLI(ctx context.Context, targetApp *v1beta1.Ap
 		_, _, err := c.getApp(ctx, targetApp.Name, targetApp.Namespace)
 		if del || err != nil {
 			c.cache.Delete(key)
-		} else if cd.revision == getRevision(*targetApp) {
+		} else if cd.revision == getRevision(*targetApp) && cd.addon == addonOf(targetApp) {
 			klog.V(5).Infof("app %s/%s with resource revision(%v) hasn't updated, ignore the sync event..", targetApp.Name, targetApp.Namespace, targetApp.ResourceVersion)
 			return false
 		}
@@ -115,7 +118,7 @@ func (c *CR2UX) shouldSyncMetaFromCLI(ctx context.Context, targetApp *v1beta1.Ap
 	return true
 }
 
-func (c *CR2UX) syncCache(key string, revision string, targets int64) {
+func (c *CR2UX) syncCache(key string, revision string, targets int64, addon string) {
 	// update cache
-	c.cache.Store(key, &cached{revision: revision, targets: targets})
+	c.cache.Store(key, &cached{revision: revision, targets: targets, addon: addon})
 }

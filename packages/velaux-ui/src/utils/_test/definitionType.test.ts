@@ -1,6 +1,6 @@
 import { expect } from 'chai';
 
-import { definitionObject, typeKey, typeShortName } from '../definitionType';
+import { crateLineOf, definitionObject, compactType, typeKey, typeShortName } from '../definitionType';
 
 describe('definitionType', () => {
   it('names the object a type resolves to', () => {
@@ -27,5 +27,30 @@ describe('definitionType', () => {
     expect(typeShortName('kserve/v1alpha1/inference-service@v3')).to.equal('inference-service');
     expect(typeShortName('webservice@v2')).to.equal('webservice');
     expect(typeShortName('webservice')).to.equal('webservice');
+  });
+});
+
+describe('crateLineOf', () => {
+  it('is the line a crate type follows', () => {
+    expect(crateLineOf('cert-manager/v1alpha1/certificate')).to.equal('v1alpha1');
+    expect(crateLineOf('cert-manager/v2/certificate@v3')).to.equal('v2');
+  });
+  it('is undefined for a type outside any crate', () => {
+    expect(crateLineOf('webservice')).to.equal(undefined);
+    expect(crateLineOf('webservice@v2')).to.equal(undefined);
+    expect(crateLineOf('a/latest/b')).to.equal(undefined);
+    expect(crateLineOf(undefined)).to.equal(undefined);
+  });
+});
+
+describe('compactType', () => {
+  it('names a crate type by its own name', () => {
+    expect(compactType('cert-manager/v1alpha1/certificate')).to.equal('certificate');
+    expect(compactType('cert-manager/v1alpha1/certificate@v2')).to.equal('certificate');
+  });
+  it('names any other type as written, without its pin', () => {
+    expect(compactType('scaler')).to.equal('scaler');
+    expect(compactType('scaler@v2')).to.equal('scaler');
+    expect(compactType('a/latest/b')).to.equal('a/latest/b');
   });
 });

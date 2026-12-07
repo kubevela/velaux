@@ -47,7 +47,7 @@ func (c *CR2UX) ConvertApp2DatastoreApp(ctx context.Context, targetApp *v1beta1.
 	}
 	sourceOfTruth := apitypes.FromCR
 	addon := ""
-	if name, ok := targetApp.Labels[oam.LabelAddonName]; ok && strings.HasPrefix(targetApp.Name, "addon-") && targetApp.Namespace == apitypes.DefaultKubeVelaNS {
+	if name := addonOf(targetApp); name != "" {
 		project = c.generateSystemProject(ctx, targetApp.Namespace)
 		sourceOfTruth = apitypes.FromInner
 		addon = name
@@ -254,4 +254,18 @@ func getSyncedRevision(rev *model.ApplicationRevision) string {
 		return ""
 	}
 	return rev.Version
+}
+
+// addonOf is the addon an application installs, or empty: the addon's own
+// application, or one the addon's application owns, such as the application
+// its crates install through.
+func addonOf(app *v1beta1.Application) string {
+	name := app.Labels[oam.LabelAddonName]
+	if name == "" || app.Namespace != apitypes.DefaultKubeVelaNS {
+		return ""
+	}
+	if strings.HasPrefix(app.Name, "addon-") || strings.HasPrefix(app.Labels[oam.LabelOwnerName], "addon-") {
+		return name
+	}
+	return ""
 }

@@ -143,6 +143,9 @@ type EnableAddonRequest struct {
 	Version string `json:"version,omitempty"`
 	// RegistryName specify the registry name
 	RegistryName string `json:"registryName,omitempty"`
+	// Acknowledge names the breaking upgrade boundaries the user accepts
+	// crossing.
+	Acknowledge []string `json:"acknowledge,omitempty"`
 }
 
 // ListAddonResponse defines the format for addon list response
@@ -193,10 +196,91 @@ type DetailAddonResponse struct {
 	Definitions       []*AddonDefinition `json:"definitions"`
 	RegistryName      string             `json:"registryName,omitempty"`
 	AvailableVersions []string           `json:"availableVersions"`
+	// Conditions are what the addon's metadata.cue installs under which
+	// scenario, as written; nil for an addon without one.
+	Conditions *addon.Conditions `json:"conditions,omitempty"`
+}
+
+// AddonPlanStatus is what an enable does with one row of its plan.
+type AddonPlanStatus string
+
+const (
+	// AddonPlanInstall is installed by the enable.
+	AddonPlanInstall AddonPlanStatus = "install"
+	// AddonPlanInstalled is an addon dependency already enabled.
+	AddonPlanInstalled AddonPlanStatus = "installed"
+	// AddonPlanSkip doesn't apply to the values given.
+	AddonPlanSkip AddonPlanStatus = "skip"
+	// AddonPlanMet is a requirement the cluster meets.
+	AddonPlanMet AddonPlanStatus = "met"
+	// AddonPlanIncompatible is a requirement the cluster does not meet, which
+	// refuses the enable.
+	AddonPlanIncompatible AddonPlanStatus = "incompatible"
+)
+
+// AddonPlanRow is one requirement, addon, crate, crate line or definition of
+// a plan, with what the enable does with it and why.
+type AddonPlanRow struct {
+	Name   string          `json:"name"`
+	Detail string          `json:"detail,omitempty"`
+	Status AddonPlanStatus `json:"status"`
+	Reason string          `json:"reason,omitempty"`
+	// Lines are a crate's API lines.
+	Lines []AddonPlanRow `json:"lines,omitempty"`
+	// Parameters are the values the addon passes a crate, computed from the
+	// values planned with.
+	Parameters map[string]interface{} `json:"parameters,omitempty"`
+}
+
+// AddonPlanResponse is what enabling an addon with some values would install,
+// against this cluster.
+type AddonPlanResponse struct {
+	// Ready is whether every requirement is met.
+	Ready        bool           `json:"ready"`
+	Requirements []AddonPlanRow `json:"requirements,omitempty"`
+	Addons       []AddonPlanRow `json:"addons,omitempty"`
+	Crates       []AddonPlanRow `json:"crates,omitempty"`
+	Definitions  []AddonPlanRow `json:"definitions,omitempty"`
+	// Error is why the values given cannot be planned, such as a parameter
+	// that does not match the addon's schema.
+	Error string `json:"error,omitempty"`
+	// Upgrade is set when upgrading the enabled addon to this plan crosses
+	// breaking boundaries not yet acknowledged.
+	Upgrade *AddonUpgradeCheck `json:"upgrade,omitempty"`
+}
+
+// AddonUpgradeCheck is what an upgrade asks the user to accept.
+type AddonUpgradeCheck struct {
+	// From and To are the versions the addon's upgrade rules compare.
+	From       string                 `json:"from"`
+	To         string                 `json:"to"`
+	Boundaries []AddonUpgradeBoundary `json:"boundaries"`
+	// Definitions are the definitions the upgrade leaves out that
+	// Applications use.
+	Definitions []AddonUpgradeDefinition `json:"definitions,omitempty"`
+}
+
+// AddonUpgradeBoundary is one breaking boundary an upgrade crosses.
+type AddonUpgradeBoundary struct {
+	Name    string `json:"name"`
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Message string `json:"message"`
+}
+
+// AddonUpgradeDefinition is a definition an upgrade leaves out, with the
+// Applications using it as namespace/name.
+type AddonUpgradeDefinition struct {
+	// Name is the type Applications write.
+	Name   string   `json:"name"`
+	Kind   string   `json:"kind"`
+	UsedBy []string `json:"usedBy,omitempty"`
 }
 
 // AddonDefinition is definition an addon can provide
 type AddonDefinition struct {
+	// Name is the type Applications write: crate/line/name for a crate-backed
+	// definition, the object name for any other.
 	Name string `json:"name,omitempty"`
 	// can be component/trait...definition
 	DefType     string `json:"type,omitempty"`
@@ -214,6 +298,12 @@ type AddonStatusResponse struct {
 	// the status of multiple clusters
 	Clusters    map[string]map[string]interface{} `json:"clusters,omitempty"`
 	AllClusters []NameAlias                       `json:"allClusters,omitempty"`
+
+	// RenderDrift is how the hub has changed since the addon last rendered
+	// and what rendering it again would change; nil when nothing has.
+	RenderDrift *addon.RenderDrift `json:"renderDrift,omitempty"`
+	// RenderDriftError says why the drift could not be checked.
+	RenderDriftError string `json:"renderDriftError,omitempty"`
 }
 
 // EnablingProgress defines the progress of enabling an addon
@@ -1143,9 +1233,18 @@ type DefinitionBase struct {
 	Abstract bool `json:"abstract,omitempty"`
 	// Extends names the definition this one is built on.
 	Extends string `json:"extends,omitempty"`
-	// Deprecated marks a definition labelled deprecated: listed only for those
-	// asking for every definition, so no new item picks it.
+	// Deprecated marks a definition labelled deprecated, or left out by an
+	// addon upgrade. Unless DeprecatedPermitted, a new use of it is refused, so
+	// it is listed only for those asking for every definition.
 	Deprecated bool `json:"deprecated,omitempty"`
+	// DeprecatedPermitted admits a new use of a deprecated definition, with a
+	// warning.
+	DeprecatedPermitted bool `json:"deprecatedPermitted,omitempty"`
+	// DeprecatedBy is the <addon>@<version> whose upgrade left it out.
+	DeprecatedBy string `json:"deprecatedBy,omitempty"`
+	// Retired marks a definition no new use may name, and whose existing
+	// Applications stop reconciling.
+	Retired bool `json:"retired,omitempty"`
 	// CurrentLine marks the highest ranking stable line of a crate's definition
 	// installed in more than one line.
 	CurrentLine bool `json:"currentLine,omitempty"`

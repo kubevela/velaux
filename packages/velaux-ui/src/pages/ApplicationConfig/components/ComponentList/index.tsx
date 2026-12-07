@@ -145,13 +145,13 @@ const ComponentList = (props: Props) => {
                     key={trait.type}
                     className={`component-trait${application?.readOnly ? ' readonly' : ''}`}
                     title={
-                      [trait.alias !== trait.type ? trait.alias : undefined, trait.description]
+                      [trait.type, trait.alias !== trait.type ? trait.alias : undefined, trait.description]
                         .filter(Boolean)
                         .join('\n') || undefined
                     }
                     onClick={application?.readOnly ? undefined : () => props.changeTraitStats(true, trait, com.name)}
                   >
-                    <TypeLabel type={trait.type} />
+                    <TypeLabel type={trait.type} compact />
                     {!application?.readOnly && (
                       <Permission
                         request={{

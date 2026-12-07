@@ -84,8 +84,12 @@ func TestAHubInstallsAReleasedAddonAsAnApplication(t *testing.T) {
 
 	require.NoError(t, cli.Create(ctx, componentDef("crate")))
 	require.NoError(t, component.NewRegistryDataStore(cli).AddRegistry(ctx, component.Registry{Name: "acme", Helm: &component.HelmSource{URL: "oci://ghcr.io/acme"}}))
+	elsewhere := install("1.5.0", "r1")
+	elsewhere.Registry = "nowhere"
+	_, err = svc.ApplyInstall(ctx, "crate", "foo", elsewhere, true)
+	assert.Equal(t, bcode.ErrInstallRegistryMissing, err, "a crate's registry is one the hub has")
 	_, err = svc.ApplyInstall(ctx, "crate", "foo", install("1.5.0", "r1"), true)
-	assert.Equal(t, bcode.ErrInstallRegistryMissing, err, "crates have registries of their own")
+	assert.NoError(t, err, "a crate is read from an addon registry when no crate registry has the name, as KubeVela reads it")
 
 	res, err := svc.ApplyInstall(ctx, "addon", "foo", install("1.5.0", "r1"), true)
 	require.NoError(t, err)

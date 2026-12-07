@@ -99,6 +99,17 @@ func (s *addon) GetWebServiceRoute() *restful.WebService {
 		Param(ws.PathParameter("addonName", "addon name to enable").DataType("string").Required(true)).
 		Writes(apis.AddonStatusResponse{}))
 
+	// plan an enable: what it would install with these values, nothing installed
+	ws.Route(ws.POST("/{addonName}/plan").To(s.planAddon).
+		Doc("plan enabling an addon").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Reads(apis.EnableAddonRequest{}).
+		Filter(s.RbacService.CheckPerm("addon", "enable")).
+		Returns(200, "OK", apis.AddonPlanResponse{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Param(ws.PathParameter("addonName", "addon name to plan").DataType("string").Required(true)).
+		Writes(apis.AddonPlanResponse{}))
+
 	// disable addon
 	ws.Route(ws.POST("/{addonName}/disable").To(s.disableAddon).
 		Doc("disable an addon").
@@ -195,6 +206,22 @@ func (s *addon) enableAddon(req *restful.Request, res *restful.Response) {
 	}
 
 	s.statusAddon(req, res)
+}
+
+func (s *addon) planAddon(req *restful.Request, res *restful.Response) {
+	var planReq apis.EnableAddonRequest
+	if err := req.ReadEntity(&planReq); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	plan, err := s.AddonService.PlanAddon(req.Request.Context(), req.PathParameter("addonName"), planReq)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(plan); err != nil {
+		bcode.ReturnError(req, res, err)
+	}
 }
 
 func (s *addon) disableAddon(req *restful.Request, res *restful.Response) {

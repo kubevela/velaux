@@ -138,6 +138,8 @@ github.com/blang/semver/v4 v4.0.0 h1:1PFHFE6yCCTv8C1TeyNNarDzntLi7wMI5i/pzqYIsAM
 github.com/blang/semver/v4 v4.0.0/go.mod h1:IbckMUScFkM3pff0VJDNKRiT6TG/YpiHIM2yvyW5YoQ=
 github.com/briandowns/spinner v1.23.0 h1:alDF2guRWqa/FOZZYWjlMIx2L6H0wyewPxo/CH4Pt2A=
 github.com/briandowns/spinner v1.23.0/go.mod h1:rPG4gmXeN3wQV/TsAY4w8lPdIM6RX3yqeBQJSrbXjuE=
+github.com/briankane/kubevela v0.0.0-20261201125456-25404a1387bd h1:LnmkBP7EVqf3zxTYoaNIB2MmjuQhUXRu7B21nMMSu/k=
+github.com/briankane/kubevela v0.0.0-20261201125456-25404a1387bd/go.mod h1:qQZ73vuyXcXb1ZFe2GeOW3x2Q6bkHrMLWL4V6SPu+wg=
 github.com/buger/jsonparser v1.1.1/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
 github.com/buger/jsonparser v1.1.2 h1:frqHqw7otoVbk5M8LlE/L7HTnIq2v9RX6EJ48i9AxJk=
 github.com/buger/jsonparser v1.1.2/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
@@ -640,8 +642,8 @@ github.com/kubevela/pkg v1.11.1-0.20261126171820-6b8007f3ec60 h1:yj/rnNUEEXDvYTv
 github.com/kubevela/pkg v1.11.1-0.20261126171820-6b8007f3ec60/go.mod h1:Iah36AOQVn0WNut6R++rVzt8KlriB8JyliuudW3pBH4=
 github.com/kubevela/prism v1.7.1-0.20261008155615-dba749127f62 h1:gR+vc2o+a7R2DWhcfod0ybEEOYHwQQg7I0zRRTtNKZU=
 github.com/kubevela/prism v1.7.1-0.20261008155615-dba749127f62/go.mod h1:Wplb8RUlONcuQVxybmXn7X1aBRNYrNXcxww8T0AVVwE=
-github.com/kubevela/workflow v0.8.0-alpha.3 h1:9sQIaxdJi8QjgEVyAKpclECMbTRSql9bplDzon7S+jk=
-github.com/kubevela/workflow v0.8.0-alpha.3/go.mod h1:FUWEFx9vVAw+WybR1E1h4CItxNGUjOf/WTMu5mfsMs0=
+github.com/kubevela/workflow v0.8.0-alpha.1.0.20261201111329-0800eb52324f h1:UQ5s+qqbLs766KGmTmn2J8d+QUL5AWfqJHAtsB62+4M=
+github.com/kubevela/workflow v0.8.0-alpha.1.0.20261201111329-0800eb52324f/go.mod h1:EpOJZKYvBj1sWeNN/mFO8e3n3oiKgvCuKr4L0I/YtZ0=
 github.com/kylelemons/godebug v1.1.0 h1:RPNrshWIDI6G2gRW9EHilWtl7Z6Sb1BR0xunSBf0SNc=
 github.com/kylelemons/godebug v1.1.0/go.mod h1:9/0rRGxNHcop5bhtWyNeEfOS8JIWk580+fNqagV/RAw=
 github.com/lann/builder v0.0.0-20180802200727-47ae307949d0 h1:SOEGU9fKiNWd/HOJuq6+3iTQz8KNCLtVX6idSoTLdUw=
@@ -748,8 +750,6 @@ github.com/oam-dev/cluster-gateway v1.10.0-alpha.1 h1:j1+Bokuyb14ZiA52baqapjLKwf
 github.com/oam-dev/cluster-gateway v1.10.0-alpha.1/go.mod h1:do/iYYGPV1eBqIensOCBBAhcCM7A7T5JnN/I2N7G8CM=
 github.com/oam-dev/cluster-register v1.1.0-alpha.1 h1:IlZsnrR55NwQKY/Hc76B9EGmfPutnrjOMXyAINSZDL0=
 github.com/oam-dev/cluster-register v1.1.0-alpha.1/go.mod h1:RzV5QSlVG72q/hpyCfH6jnZb/I3LaQtmtKApwFex1kY=
-github.com/oam-dev/kubevela v1.12.0-alpha.3 h1:GfFtO3CT2njKvMwGFXkPUMkoMrKVxP7VbC7w4lnJiLg=
-github.com/oam-dev/kubevela v1.12.0-alpha.3/go.mod h1:9EM/rv2sgCVm+LnWNNGzdbbYl8af/1a21E86FyZpOuw=
 github.com/oam-dev/stern v1.13.3-0.20261007155744-2c166cd8b945 h1:SbfBaVxZpqhp0zndqGWd1ZIKR0pomjnFncng8CUWs0M=
 github.com/oam-dev/stern v1.13.3-0.20261007155744-2c166cd8b945/go.mod h1:HuvBLJ3PSXwUN84pvqJHlv/AGud85oXRGWidds4quUY=
 github.com/oam-dev/terraform-config-inspect v0.0.0-20261007155724-d8a4743f5ad5 h1:HpCetA2QQU4bM51qTexbs+QiyZFooa8Z3WZHL+BSzd8=
@@ -1441,8 +1441,8 @@ sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.0.36 h1:PUuX1qIFv309A
 sigs.k8s.io/apiserver-network-proxy/konnectivity-client v0.0.36/go.mod h1:WxjusMwXlKzfAs4p9km6XJRndVt2FROgMVCE4cdohFo=
 sigs.k8s.io/cli-utils v0.37.2 h1:GOfKw5RV2HDQZDJlru5KkfLO1tbxqMoyn1IYUxqBpNg=
 sigs.k8s.io/cli-utils v0.37.2/go.mod h1:V+IZZr4UoGj7gMJXklWBg6t5xbdThFBcpj4MrZuCYco=
-sigs.k8s.io/controller-runtime v0.25.1-0.20261003005320-02048c9ac9b1 h1:vFVMQNrGv4jWfAF+Aubf4zbmRbel3AlTxUorZ12gCA4=
-sigs.k8s.io/controller-runtime v0.25.1-0.20261003005320-02048c9ac9b1/go.mod h1:4QqLdT6z/L6Olj8JJCtvztid4/fnIiYsfaTFScegctc=
+sigs.k8s.io/controller-runtime v0.25.3 h1:b4OcZSY/aKHY8JG+rBlQmQ1xLs574+ZBEjv1dtfLd80=
+sigs.k8s.io/controller-runtime v0.25.3/go.mod h1:4QqLdT6z/L6Olj8JJCtvztid4/fnIiYsfaTFScegctc=
 sigs.k8s.io/gateway-api v0.7.1 h1:Tts2jeepVkPA5rVG/iO+S43s9n7Vp7jCDhZDQYtPigQ=
 sigs.k8s.io/gateway-api v0.7.1/go.mod h1:Xv0+ZMxX0lu1nSSDIIPEfbVztgNZ+3cfiYrJsa2Ooso=
 sigs.k8s.io/json v0.0.0-20250730193827-2d320260d730 h1:IpInykpT6ceI+QxKBbEflcR5EXP7sU1kvOlxwZh5txg=

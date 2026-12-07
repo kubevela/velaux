@@ -28,6 +28,7 @@ import { checkPermission } from '../../utils/permission';
 import { projectChanged } from '../../utils/currentProject';
 import type { DefinitionPlace } from '../../utils/definitionPlace';
 import { definitionPlaceQuery, definitionResource } from '../../utils/definitionPlace';
+import { lifecycleOf } from '../../utils/definitionLifecycle';
 
 type Props = {
   match: {
@@ -48,6 +49,35 @@ type State = {
   // usageOf is the definition whose quota usage is shown.
   usageOf?: DefinitionBase;
 };
+
+// lifecycleTag tags a deprecated or retired definition, with what admission does
+// with a new use of it on hover.
+function lifecycleTag(record: DefinitionBase) {
+  const l = lifecycleOf(record);
+  if (!l) {
+    return null;
+  }
+  const newUse = {
+    'refused-retired': i18n.t('No new use is admitted, and Applications using it stop reconciling.'),
+    refused: i18n.t('New uses are refused unless the Application sets the annotation {{annotation}}.', {
+      annotation: 'app.oam.dev/allow-deprecated',
+    }),
+    warned: i18n.t('New uses are admitted with a warning.'),
+  }[l.newUse];
+  const by = l.by ? i18n.t('Left out by {{by}}.', { by: l.by }) + ' ' : '';
+  return (
+    <Balloon.Tooltip
+      align="t"
+      trigger={
+        <Tag size="small" className={l.label === 'Retired' ? 'definition-retired' : 'definition-deprecated'}>
+          <Translation>{l.label}</Translation>
+        </Tag>
+      }
+    >
+      {by + newUse}
+    </Balloon.Tooltip>
+  );
+}
 
 @connect((store: any) => {
   return { ...store.definitions, ...store.user, currentProject: store.currentProject };
@@ -196,11 +226,7 @@ class Definitions extends Component<Props, State> {
               <Link to={`/definitions/${definitionType}/${v}/doc${definitionPlaceQuery(this.place(record))}`}>
                 {record.type || v}
               </Link>
-              {record.deprecated && (
-                <Tag size="small" className="definition-deprecated">
-                  <Translation>Deprecated</Translation>
-                </Tag>
-              )}
+              {lifecycleTag(record)}
               {record.currentLine && (
                 <Tag size="small" className="definition-current">
                   <Translation>Current</Translation>

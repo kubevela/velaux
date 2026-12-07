@@ -1,10 +1,12 @@
 import { Balloon, Button, Card, Dialog, Field, Form, Grid, Input, Select, Step } from '@alifd/next';
 import _ from 'lodash';
 import React from 'react';
+import { AiOutlineSearch } from 'react-icons/ai';
 
 import i18n from '../../i18n';
 import type { DefinitionBase, ForEach, WorkflowMode, WorkflowStep, WorkflowStepBase } from '@velaux/data';
 import { checkName, showAlias } from '../../utils/common';
+import { matchesDefinition } from '../../utils/definitionSearch';
 import { locale } from '../../utils/locale';
 import { isUsable } from '../../utils/restrictions';
 import Item from '../Item';
@@ -132,6 +134,8 @@ type Props = {
 };
 type State = {
   selectType?: DefinitionBase;
+  // typeQuery is what was typed to find a step type.
+  typeQuery?: string;
   stage: number;
   details?: { name: string; alias?: string; description?: string };
   groupMode?: WorkflowMode;
@@ -227,11 +231,26 @@ class AddStep extends React.Component<Props, State> {
   };
 
   renderType = () => {
-    const categories = buildDefinitionCategory(this.usable());
-    const { selectType } = this.state;
-    return categories
-      .filter((c) => c.definitions.length > 0)
-      .map((category) => (
+    const { selectType, typeQuery = '' } = this.state;
+    const categories = buildDefinitionCategory(this.usable().filter((def) => matchesDefinition(def, typeQuery)));
+    const shown = categories.filter((c) => c.definitions.length > 0);
+    return [
+      <Input
+        key="type-search"
+        className="step-type-search"
+        autoFocus
+        hasClear
+        innerBefore={<AiOutlineSearch style={{ marginLeft: '8px' }} />}
+        placeholder={i18n.t('Search step types').toString()}
+        value={typeQuery}
+        onChange={(value: string) => this.setState({ typeQuery: value })}
+      />,
+      shown.length === 0 && (
+        <div key="type-none" className="step-type-none">
+          <Translation>No step type matches</Translation>
+        </div>
+      ),
+      ...shown.map((category) => (
         <Card title={category.title} contentHeight={'auto'} key={category.title} subTitle={category.description}>
           <div className="def-items">
             {category.definitions?.map((def) => {
@@ -259,7 +278,8 @@ class AddStep extends React.Component<Props, State> {
             })}
           </div>
         </Card>
-      ));
+      )),
+    ];
   };
 
   renderDetails = () => {

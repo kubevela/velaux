@@ -1,5 +1,6 @@
 import React, { Component } from 'react';
 
+import { InstallWithChoice } from '../InstallWithChoice';
 import { Translation } from '../Translation';
 import type { ExpressionStep, ParamCondition, UIParam, UIParamValidate, Definition } from '@velaux/data';
 
@@ -39,6 +40,7 @@ import { checkDraftExpression, checkExpression } from '../../api/application';
 import type { ExpressionEnv } from '../../extends/ExpressionEditor';
 import OptionsFromSelect, { isOptionsSource } from '../../extends/OptionsFromSelect';
 import { checkImageName, replaceUrl } from '../../utils/common';
+import { isInstallWithField } from '../../utils/installWith';
 import { locale } from '../../utils/locale';
 import { getValue } from '../../utils/utils';
 import { immutableLocked } from '../../utils/immutable';
@@ -904,15 +906,26 @@ class UISchema extends Component<Props, State> {
                   />
                 }
               >
-                <Select
-                  disabled={disableEdit}
-                  locale={locale().Select}
-                  {...init(param.jsonKey, {
-                    initValue: initValue,
-                    rules: convertRule(param.validate),
-                  })}
-                  dataSource={param.validate && param.validate.options}
-                />
+                {isInstallWithField(param.jsonKey) ? (
+                  <InstallWithChoice
+                    disabled={disableEdit}
+                    {...init(param.jsonKey, {
+                      initValue: initValue,
+                      rules: convertRule(param.validate),
+                    })}
+                    options={param.validate && param.validate.options}
+                  />
+                ) : (
+                  <Select
+                    disabled={disableEdit}
+                    locale={locale().Select}
+                    {...init(param.jsonKey, {
+                      initValue: initValue,
+                      rules: convertRule(param.validate),
+                    })}
+                    dataSource={param.validate && param.validate.options}
+                  />
+                )}
               </Form.Item>
             );
           case 'Number':

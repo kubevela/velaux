@@ -20,7 +20,14 @@ import { AiOutlineInfoCircle } from 'react-icons/ai';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-import { getAddonsDetails, getAddonsStatus, disableAddon, enableAddon, upgradeAddon } from '../../../../api/addons';
+import {
+  getAddonsDetails,
+  getAddonsStatus,
+  disableAddon,
+  enableAddon,
+  planAddon,
+  upgradeAddon,
+} from '../../../../api/addons';
 import { listApplicationServiceEndpoints } from '../../../../api/observation';
 import DrawerWithFooter from '../../../../components/Drawer';
 import Empty from '../../../../components/Empty';
@@ -32,14 +39,19 @@ import UISchema from '../../../../components/UISchema';
 import i18n from '../../../../i18n';
 import type {
   Addon,
+  AddonPlan,
+  AddonRenderDrift,
   AddonManager,
   AddonStatus,
+  AddonUpgradeCheck,
   EnableAddonRequest,
   ApplicationStatus,
   UIParam,
   NameAlias,
   Endpoint,
 } from '@velaux/data';
+import { UpgradeAcknowledgeDialog } from '../../../../components/UpgradeAcknowledgeDialog';
+import { addonDocsURL } from '../../../../utils/addonDocs';
 import { locale } from '../../../../utils/locale';
 
 import 'github-markdown-css/github-markdown-light.css';
@@ -48,6 +60,8 @@ import { Link } from 'dva/router';
 
 import { getLink } from '../../../../utils/utils';
 import { addonLabel, addonTone } from '../card-conten';
+import { AddonDriftCard } from '../drift';
+import { AddonPlanCard, planSummary } from '../plan';
 import { BiCodeBlock, BiLaptop } from 'react-icons/bi';
 
 const { Col, Row } = Grid;
@@ -78,6 +92,13 @@ type State = {
   endpoints?: Endpoint[];
   propertiesMode: 'code' | 'native';
   schema?: UIParam[];
+  plan?: AddonPlan;
+  planLoading?: boolean;
+  renderDrift?: AddonRenderDrift;
+  renderDriftError?: string;
+  // upgradeCheck holds an upgrade waiting for its breaking boundaries to be
+  // accepted, with the request that started it.
+  upgradeCheck?: { check: AddonUpgradeCheck; params: EnableAddonRequest };
 };
 
 class AddonDetailDialog extends React.Component<Props, State> {
@@ -85,6 +106,8 @@ class AddonDetailDialog extends React.Component<Props, State> {
   statusLoop: boolean;
   uiSchemaRef: React.RefObject<UISchema>;
   timeout: NodeJS.Timeout | null;
+  planTimer: NodeJS.Timeout | null = null;
+  planRequest = 0;
   constructor(props: Props) {
     super(props);
     this.state = {
@@ -98,7 +121,7 @@ class AddonDetailDialog extends React.Component<Props, State> {
       upgradeLoading: false,
       showStatusVisible: false,
     };
-    this.form = new Field(this);
+    this.form = new Field(this, { onChange: () => this.schedulePlan() });
     this.uiSchemaRef = React.createRef();
     this.statusLoop = false;
     this.timeout = null;
@@ -114,7 +137,44 @@ class AddonDetailDialog extends React.Component<Props, State> {
     if (this.timeout != null) {
       clearTimeout(this.timeout);
     }
+    if (this.planTimer != null) {
+      clearTimeout(this.planTimer);
+    }
   }
+
+  // schedulePlan plans the enable 400ms after the last change, so typing does
+  // not send a request per key; a reply to an older request is dropped.
+  schedulePlan = () => {
+    if (this.planTimer != null) {
+      clearTimeout(this.planTimer);
+    }
+    this.planTimer = setTimeout(this.loadPlan, 400);
+  };
+
+  loadPlan = () => {
+    const { status, version, addonDetailInfo } = this.state;
+    if (status !== 'disabled' || !addonDetailInfo?.name) {
+      return;
+    }
+    const request = ++this.planRequest;
+    this.setState({ planLoading: true });
+    planAddon({
+      name: this.props.addonName,
+      version: version || '',
+      properties: this.form.getValue('properties') || {},
+      registry: addonDetailInfo.registryName,
+    })
+      .then((plan) => {
+        if (request === this.planRequest) {
+          this.setState({ plan });
+        }
+      })
+      .finally(() => {
+        if (request === this.planRequest) {
+          this.setState({ planLoading: false });
+        }
+      });
+  };
 
   loadAddonDetail = async () => {
     const { version } = this.state;
@@ -122,7 +182,7 @@ class AddonDetailDialog extends React.Component<Props, State> {
     getAddonsDetails({ name: this.props.addonName, version: version })
       .then((res: Addon) => {
         if (res) {
-          this.setState({ addonDetailInfo: res, schema: res.uiSchema, loading: false });
+          this.setState({ addonDetailInfo: res, schema: res.uiSchema, loading: false }, this.schedulePlan);
           if (!this.state.version && res.version) {
             this.setState({ version: res.version });
           }
@@ -166,17 +226,22 @@ class AddonDetailDialog extends React.Component<Props, State> {
         if (res.clusters && (!clusters || clusters.length == 0)) {
           clusters = enabledClusters;
         }
-        this.setState({
-          status: res.phase,
-          args: res.args,
-          version: res.installedVersion || this.state.version,
-          allClusters: res.allClusters,
-          statusLoading: false,
-          clusters: clusters || ['local'],
-          addonsStatus: res.appStatus,
-          managedBy: res.managedBy,
-          enabledClusters: enabledClusters,
-        });
+        this.setState(
+          {
+            status: res.phase,
+            args: res.args,
+            version: res.installedVersion || this.state.version,
+            allClusters: res.allClusters,
+            statusLoading: false,
+            clusters: clusters || ['local'],
+            addonsStatus: res.appStatus,
+            managedBy: res.managedBy,
+            enabledClusters: enabledClusters,
+            renderDrift: res.renderDrift,
+            renderDriftError: res.renderDriftError,
+          },
+          this.schedulePlan
+        );
       })
       .catch(() => {
         this.setState({ statusLoading: false });
@@ -245,11 +310,27 @@ class AddonDetailDialog extends React.Component<Props, State> {
       if (this.state.addonDetailInfo?.deployTo?.runtimeCluster) {
         params.clusters = this.state.clusters;
       }
-      upgradeAddon(params).then(() => {
+      planAddon(params)
+        .then((plan) => {
+          if (plan?.upgrade) {
+            this.setState({ upgradeLoading: false, upgradeCheck: { check: plan.upgrade, params } });
+            return;
+          }
+          this.upgradeAddon(params);
+        })
+        .catch(() => this.setState({ upgradeLoading: false }));
+    });
+  };
+
+  upgradeAddon = (params: EnableAddonRequest) => {
+    this.setState({ upgradeLoading: true, upgradeCheck: undefined });
+    upgradeAddon(params)
+      .then(() => {
         this.loadAddonStatus();
+      })
+      .finally(() => {
         this.setState({ upgradeLoading: false });
       });
-    });
   };
 
   enableAddon = async (properties: any) => {
@@ -328,6 +409,7 @@ class AddonDetailDialog extends React.Component<Props, State> {
       status,
       statusLoading,
       upgradeLoading,
+      upgradeCheck,
       enableLoading,
       addonsStatus,
       managedBy,
@@ -339,6 +421,10 @@ class AddonDetailDialog extends React.Component<Props, State> {
       endpoints,
       propertiesMode,
       schema,
+      plan,
+      planLoading,
+      renderDrift,
+      renderDriftError,
     } = this.state;
     const { showAddon, addonName } = this.props;
     const validator = (rule: Rule, value: any, callback: (error?: string) => void) => {
@@ -358,6 +444,7 @@ class AddonDetailDialog extends React.Component<Props, State> {
         item.uiType = 'Password';
       }
     });
+    const docsURL = addonDocsURL(addonDetailInfo?.name || '', addonDetailInfo?.registryName);
     const buttons: React.ReactNode[] = [];
 
     const workflowStatus = addonsStatus?.status;
@@ -424,6 +511,14 @@ class AddonDetailDialog extends React.Component<Props, State> {
     }
 
     if (status === 'disabled' || (status === 'enabling' && workflowStatus != 'workflowFailed')) {
+      const summary = status === 'disabled' ? planSummary(plan) : '';
+      if (summary) {
+        buttons.push(
+          <span key="plan-summary" className={plan?.ready ? 'addon-plan-summary' : 'addon-plan-summary unmet'}>
+            {summary}
+          </span>
+        );
+      }
       buttons.push(
         <Permission key={'enable'} request={{ resource: `addon:${addonName}`, action: 'enable' }} project={''}>
           <Button
@@ -431,7 +526,7 @@ class AddonDetailDialog extends React.Component<Props, State> {
             type="primary"
             onClick={this.onEnable}
             style={{ marginLeft: '16px' }}
-            disabled={!!managedBy}
+            disabled={!!managedBy || (status === 'disabled' && plan !== undefined && !plan.ready && !plan.error)}
           >
             <Translation>Enable</Translation>
           </Button>
@@ -618,11 +713,11 @@ class AddonDetailDialog extends React.Component<Props, State> {
                 </Row>
               </Card>
             )}
-            {addonDetailInfo?.dependencies && (
+            {status === 'disabled' && <AddonPlanCard plan={plan} loading={!!planLoading} />}
+            {status !== 'disabled' && <AddonDriftCard drift={renderDrift} error={renderDriftError} />}
+            {/* A disabled addon's plan lists the addons enabling it enables first. */}
+            {addonDetailInfo?.dependencies && !(status === 'disabled' && plan && !plan.error) && (
               <Card locale={locale().Card} contentHeight="auto" title={<Translation>Dependencies</Translation>}>
-                <Message type="notice" style={{ marginBottom: '16px' }}>
-                  <Translation>Ensure that dependent addon are enabled first.</Translation>
-                </Message>
                 <ul>
                   {addonDetailInfo?.dependencies?.map((item) => {
                     return (
@@ -649,28 +744,39 @@ class AddonDetailDialog extends React.Component<Props, State> {
                 title={<Translation>Definitions</Translation>}
                 style={{ marginTop: '16px' }}
               >
-                <Message type="notice" style={{ marginBottom: '16px' }}>
-                  <Translation>Enable the addon to obtain the following extension capabilities</Translation>
-                </Message>
-                <Table locale={locale().Table} dataSource={addonDetailInfo?.definitions}>
-                  <Table.Column dataIndex="name" align="left" width="140px" title={<Translation>Name</Translation>} />
+                {status === 'disabled' && (
+                  <Message type="notice" style={{ marginBottom: '16px' }}>
+                    <Translation>Enable the addon to obtain the following extension capabilities</Translation>
+                  </Message>
+                )}
+                <Table className="addon-definitions" locale={locale().Table} dataSource={addonDetailInfo?.definitions}>
+                  <Table.Column dataIndex="name" align="left" width="260px" title={<Translation>Name</Translation>} />
                   <Table.Column
                     dataIndex="type"
                     align="left"
-                    width="160px"
+                    width="190px"
                     cell={(v: string) => {
-                      return <Translation>{v}</Translation>;
+                      return <Translation className="addon-definition-type">{v}</Translation>;
                     }}
                     title={<Translation>Type</Translation>}
                   />
-                  <Table.Column dataIndex="description" align="center" title={<Translation>Description</Translation>} />
+                  <Table.Column dataIndex="description" align="left" title={<Translation>Description</Translation>} />
                 </Table>
               </Card>
             )}
             <Card
               contentHeight="auto"
               locale={locale().Card}
-              title={<Translation>README</Translation>}
+              title={
+                <span>
+                  <Translation>README</Translation>
+                  {docsURL && (
+                    <a className="addon-docs-link" target="_blank" href={docsURL} rel="noopener noreferrer">
+                      <Translation>Full docs on kubevela.io</Translation>
+                    </a>
+                  )}
+                </span>
+              }
               style={{ marginTop: '16px' }}
             >
               {addonDetailInfo?.detail && (
@@ -687,6 +793,14 @@ class AddonDetailDialog extends React.Component<Props, State> {
           </Loading>
         </DrawerWithFooter>
 
+        {upgradeCheck && (
+          <UpgradeAcknowledgeDialog
+            addon={addonDetailInfo?.name || this.props.addonName}
+            check={upgradeCheck.check}
+            onAccept={(acknowledge) => this.upgradeAddon({ ...upgradeCheck.params, acknowledge })}
+            onClose={() => this.setState({ upgradeCheck: undefined })}
+          />
+        )}
         {showStatusVisible && (
           <StatusShow
             loading={statusLoading}

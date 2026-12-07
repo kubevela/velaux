@@ -534,6 +534,7 @@ class PolicyDialog extends React.Component<Props, State> {
                           ],
                         })}
                         hasClear
+                        showSearch
                         disabled={policy != undefined}
                         locale={locale().Select}
                         dataSource={this.buildPolicyTypeOptions()}

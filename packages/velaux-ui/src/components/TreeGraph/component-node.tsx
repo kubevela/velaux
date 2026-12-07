@@ -14,6 +14,7 @@ import { StatusBadge } from '../StatusBadge';
 
 import { DefinitionLine } from './definition-line';
 import { placeAt } from './layout';
+import { compactType } from '../../utils/definitionType';
 import { traitState, traitStateCircle } from '../../utils/status';
 import { traitTooltip } from './tooltip';
 import { StatusTooltip, statusTooltipPopupClass } from '../StatusTooltip';
@@ -29,7 +30,7 @@ const TraitChip = (props: { trait: TraitStatus }) => (
     trigger={
       <span className="trait-chip">
         <span className={classNames('circle', traitStateCircle[traitState(props.trait)])} />
-        {props.trait.type}
+        {compactType(props.trait.type)}
       </span>
     }
     closable={false}

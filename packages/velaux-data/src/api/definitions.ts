@@ -47,9 +47,15 @@ export interface DefinitionBase {
   abstract?: boolean;
   // extends names the definition this one is built on.
   extends?: string;
-  // deprecated marks a definition labelled deprecated, listed only on the
-  // Definitions pages.
+  // deprecated marks a definition labelled deprecated or left out by an addon
+  // upgrade. Unless deprecatedPermitted, it is listed only on the Definitions pages.
   deprecated?: boolean;
+  // deprecatedPermitted admits a new use of a deprecated definition, with a warning.
+  deprecatedPermitted?: boolean;
+  // deprecatedBy is the <addon>@<version> whose upgrade left it out.
+  deprecatedBy?: string;
+  // retired marks a definition no new use may name.
+  retired?: boolean;
   // currentLine marks the highest ranking stable line of a crate's definition
   // installed in more than one line.
   currentLine?: boolean;

@@ -32,7 +32,6 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
 	apisv1 "github.com/kubevela/velaux/pkg/server/interfaces/api/dto/v1"
-	"github.com/kubevela/velaux/pkg/server/utils"
 )
 
 // sourceIssues reports the source reads in an expression that admission refuses,
@@ -71,7 +70,7 @@ func (e *expressionServiceImpl) sourceIssues(ctx context.Context, app *model.App
 		if b.src.Type == "" || e.KubeClient == nil {
 			continue
 		}
-		def, err := schema.SourceDefinitionFor(ctx, e.KubeClient, b.namespace, utils.DefinitionTypeKey(b.src.Type), b.annotations)
+		def, err := schema.SourceDefinitionFor(ctx, e.KubeClient, b.namespace, b.src.Type, b.annotations)
 		if err != nil {
 			issue(fmt.Sprintf("failed to load SourceDefinition %q: %v", b.src.Type, err))
 			continue

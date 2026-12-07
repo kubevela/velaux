@@ -20,9 +20,24 @@
   p {
     font-size: 14px;
   }
+  // A long command scrolls inside its block rather than past the drawer.
+  pre {
+    max-width: 100%;
+    overflow-x: auto;
+  }
 }
 .addon-readme li > p {
   font-size: 14px;
+}
+
+.addon-definition-type {
+  white-space: nowrap;
+}
+
+// Names and descriptions break between words, never inside one.
+.next-table.addon-definitions td .next-table-cell-wrapper {
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .addon-detail-title {
@@ -44,4 +59,12 @@
   margin-right: 16px;
   color: #8c8c8c;
   cursor: help;
+}
+
+.addon-docs-link {
+  margin-left: 12px;
+  font-size: 13px;
+  font-weight: normal;
+  letter-spacing: normal;
+  text-transform: none;
 }
