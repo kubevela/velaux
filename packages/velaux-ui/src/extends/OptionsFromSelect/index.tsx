@@ -20,7 +20,15 @@ import {
   reachesAll,
   targetNamespaces,
 } from '../../utils/configDistribution';
-import { configList, configScope, configTemplates, mergeConfigs, ownConfigs } from '../../utils/configSource';
+import {
+  configList,
+  configScope,
+  creatableTemplates,
+  listedConfig,
+  listedTemplates,
+  mergeConfigs,
+  ownConfigs,
+} from '../../utils/configSource';
 import i18n from '../../i18n';
 import { locale } from '../../utils/locale';
 import Permission from '../../components/Permission';
@@ -40,6 +48,9 @@ type Props = {
   // appName is the application the form edits, whose project a configs
   // source reads.
   appName?: string;
+  // freeText keeps a typed value that names no Config, for a field that takes
+  // any Secret; a configs source then lists only an application's Configs.
+  freeText?: boolean;
 };
 
 type State = {
@@ -60,6 +71,10 @@ type ChartVersions = { versions?: Array<{ version: string }> };
 
 // optionsSources are the sources an optionsFrom hint may name.
 export const optionsSources = ['configs:', 'clusters', 'envs', chartPrefix];
+
+// secretSource offers any of an application's Configs for a field naming a
+// Secret, beside a name typed by hand.
+export const secretSource = 'configs:';
 
 export function isOptionsSource(source?: string): boolean {
   return !!source && optionsSources.some((s) => (s.endsWith(':') ? source.startsWith(s) : source === s));
@@ -118,8 +133,11 @@ class OptionsFromSelect extends React.Component<Props, State> {
       }
       const where = configList(configScope(source), project);
       this.setState({ project: where.project, projectNamespace });
+      if (this.props.freeText && !where.project) {
+        return [];
+      }
       const lists = await Promise.all(
-        configTemplates(source).map((template) =>
+        listedTemplates(source).map((template) =>
           where.project
             ? getProjectConfigs({ projectName: where.project, template, customError: true }).then((res: any) =>
                 ownConfigs(res?.configs || [])
@@ -139,17 +157,18 @@ class OptionsFromSelect extends React.Component<Props, State> {
     this.setState({ creating: false });
     this.load();
     if (name) {
-      this.pick(name);
+      this.pick(name, true);
     }
   };
 
-  // pick sets the value; a namespace-scoped Config is also sent to the
-  // application's targets, so its Secret is there when the application runs.
-  pick = (value: any) => {
+  // pick sets the value; a namespace-scoped Config (config, a listed or just
+  // made one) is also sent to the application's targets, so its Secret is there
+  // when the application runs.
+  pick = (value: any, config = listedConfig(value, this.state.options)) => {
     if (this.props.onChange) {
       this.props.onChange(value);
     }
-    if (typeof value === 'string' && value && configScope(this.props.source) === 'namespace') {
+    if (config && configScope(this.props.source) === 'namespace') {
       this.distribute(value);
     }
   };
@@ -221,7 +240,7 @@ class OptionsFromSelect extends React.Component<Props, State> {
           <CreateConfigDialog
             visible
             project={project}
-            templateNames={configTemplates(source)}
+            templateNames={creatableTemplates(source)}
             onSuccess={this.created}
             onClose={() => this.setState({ creating: false })}
           />
@@ -233,6 +252,23 @@ class OptionsFromSelect extends React.Component<Props, State> {
   picker() {
     const { id, value, onChange, disabled, placeholder, source } = this.props;
     const { options, loading } = this.state;
+    if (this.props.freeText && !source.startsWith(chartPrefix)) {
+      // A typed name is kept as it is; a Config picked from the list is sent on.
+      return (
+        <Select.AutoComplete
+          id={id}
+          value={value}
+          onChange={(v: any, actionType: string) => (actionType === 'change' ? onChange?.(v) : this.pick(v))}
+          disabled={disabled}
+          placeholder={placeholder}
+          locale={locale().Select}
+          dataSource={options}
+          state={loading ? 'loading' : undefined}
+          hasClear
+          style={{ width: '100%' }}
+        />
+      );
+    }
     if (source.startsWith(chartPrefix) || this.state.refused) {
       // A version stays free text, for a range or a chart the index lacks, and so
       // does a Config when its list was refused.
@@ -259,7 +295,7 @@ class OptionsFromSelect extends React.Component<Props, State> {
       <Select
         id={id}
         value={value}
-        onChange={configScope(source) === 'namespace' ? this.pick : onChange}
+        onChange={configScope(source) === 'namespace' ? (v: any) => this.pick(v) : onChange}
         disabled={disabled}
         placeholder={placeholder}
         locale={locale().Select}

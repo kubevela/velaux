@@ -30,7 +30,6 @@ import KVList from '../../extends/KVList';
 import MemoryNumber from '../../extends/MemoryNumber';
 import PolicySelect from '../../extends/PolicySelect';
 import SecretKeySelect from '../../extends/SecretKeySelect';
-import SecretSelect from '../../extends/SecretSelect';
 import Strings from '../../extends/Strings';
 import Numbers from '../../extends/Numbers';
 import Structs from '../../extends/Structs';
@@ -42,7 +41,7 @@ import { checkDraftExpression, checkExpression } from '../../api/application';
 import { latestByKey } from '../../utils/latest';
 import { showsExpression } from '../../utils/expressionMode';
 import type { ExpressionEnv } from '../../extends/ExpressionEditor';
-import OptionsFromSelect, { isOptionsSource } from '../../extends/OptionsFromSelect';
+import OptionsFromSelect, { isOptionsSource, secretSource } from '../../extends/OptionsFromSelect';
 import { checkImageName, replaceUrl } from '../../utils/common';
 import { isInstallWithField } from '../../utils/installWith';
 import { locale } from '../../utils/locale';
@@ -245,7 +244,6 @@ type State = {
   // field with an error.
   tab?: string;
   errorTabs?: string[];
-  secretKeys?: string[];
   advanced: boolean;
   codeError?: string;
   // expressionKeys records the params switched to or from an expression;
@@ -305,7 +303,6 @@ class UISchema extends Component<Props, State> {
       this.props.registerForm(this.form);
     }
     this.state = {
-      secretKeys: [],
       advanced: props.advanced || false,
       expressionKeys: {},
       oneOfChoice: {},
@@ -1339,13 +1336,14 @@ class UISchema extends Component<Props, State> {
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
-                <SecretSelect
+                <OptionsFromSelect
+                  source={secretSource}
+                  freeText
+                  appName={this.props.expressions?.appName}
                   disabled={disableEdit}
-                  setKeys={(keys: string[]) => {
-                    this.setState({ secretKeys: keys });
-                  }}
+                  placeholder={i18n.t('Please select a config or input a secret name').toString()}
                   {...init(param.jsonKey, {
-                    initValue: this.props.value?.name || param.validate?.defaultValue,
+                    initValue: initValue,
                     rules: convertRule(param.validate),
                   })}
                 />
@@ -1363,9 +1361,8 @@ class UISchema extends Component<Props, State> {
               >
                 <SecretKeySelect
                   disabled={disableEdit}
-                  secretKeys={this.state.secretKeys}
                   {...init(param.jsonKey, {
-                    initValue: this.props.value?.key || param.validate?.defaultValue,
+                    initValue: initValue,
                     rules: convertRule(param.validate),
                   })}
                 />

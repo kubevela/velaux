@@ -30,6 +30,26 @@ export function configTemplates(source: string): string[] {
     .filter((t) => t !== '');
 }
 
+// listedTemplates are the templates a configs source lists Configs of, one list
+// each, or a single list of every Config (undefined) when it names none.
+export function listedTemplates(source: string): Array<string | undefined> {
+  const templates = configTemplates(source);
+  return templates.length > 0 ? templates : [undefined];
+}
+
+// creatableTemplates are the templates a new Config may be made from: those the
+// source names, or any (undefined) when it names none.
+export function creatableTemplates(source: string): string[] | undefined {
+  const templates = configTemplates(source);
+  return templates.length > 0 ? templates : undefined;
+}
+
+// listedConfig is whether a value names one of the Configs offered, rather than
+// a Secret typed by hand.
+export function listedConfig(value: unknown, options: Array<{ value: string }>): boolean {
+  return typeof value === 'string' && value !== '' && options.some((o) => o.value === value);
+}
+
 // configScope is the scope a configs source names, namespace when it names
 // none it knows.
 export function configScope(source: string): ConfigScope {
