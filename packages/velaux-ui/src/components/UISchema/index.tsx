@@ -2,7 +2,15 @@ import React, { Component } from 'react';
 
 import { InstallWithChoice } from '../InstallWithChoice';
 import { Translation } from '../Translation';
-import type { ExpressionStep, GroupOption, ParamCondition, UIParam, UIParamValidate, Definition } from '@velaux/data';
+import type {
+  AddonRef,
+  ExpressionStep,
+  GroupOption,
+  ParamCondition,
+  UIParam,
+  UIParamValidate,
+  Definition,
+} from '@velaux/data';
 
 import type { Rule } from '@alifd/field';
 import { Balloon, Form, Input, Radio, Select, Field, Switch, Divider, Collapse } from '@alifd/next';
@@ -131,6 +139,9 @@ type Props = {
   // providedAddons are the addons the form installs itself, such as an addon's
   // own dependencies, which a parameter that requires one may count on.
   providedAddons?: string[];
+  // addon is the addon version the form enables, whose own Config templates
+  // make the Secrets its fields name before it is installed.
+  addon?: AddonRef;
   // submitted says the page hosting the form has tried to save it. Until it
   // has, a field shows its errors only once it has been changed.
   submitted?: boolean;
@@ -973,6 +984,7 @@ class UISchema extends Component<Props, State> {
               <OptionsFromSelect
                 source={param.style?.optionsFrom || ''}
                 appName={this.props.expressions?.appName}
+                addon={this.props.addon}
                 disabled={disableEdit}
                 placeholder={param.style?.placeholder}
                 {...init(param.jsonKey, {
@@ -1544,6 +1556,7 @@ class UISchema extends Component<Props, State> {
                     parentScope={this.scope()}
                     expressions={this.props.expressions}
                     providedAddons={this.props.providedAddons}
+                    addon={this.props.addon}
                     mode={this.props.mode}
                     deployed={this.props.deployed}
                   />
@@ -1626,6 +1639,7 @@ class UISchema extends Component<Props, State> {
                 <UISchema
                   uiSchema={param.subParameters}
                   providedAddons={this.props.providedAddons}
+                  addon={this.props.addon}
                   registerForm={(form: Field) => {
                     this.onRegisterForm(param.jsonKey, form);
                   }}

@@ -97,3 +97,14 @@ export function namedTemplates<T extends { name: string }>(templates: T[], names
 export function ownConfigs<T extends { shared?: boolean }>(list: T[]): T[] {
   return list.filter((c) => !c.shared);
 }
+
+// addonTemplate is the template a configs source names that an addon being
+// enabled ships and the cluster lacks: its Configs cannot be made yet, so the
+// Secret is made from the addon's own copy.
+export function addonTemplate<T extends { name: string; installed: boolean }>(
+  source: string,
+  shipped: T[]
+): T | undefined {
+  const named = configTemplates(source);
+  return shipped.find((t) => named.includes(t.name) && !t.installed);
+}
