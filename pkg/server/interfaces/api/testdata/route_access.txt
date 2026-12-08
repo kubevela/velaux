@@ -41,6 +41,7 @@ hub DELETE /v1/namespaces/{namespace}/applications/{appname} application:delete
 hub GET /api/v1/addon_registries/ addonRegistry:list
 hub GET /api/v1/addons/ addon:list
 hub GET /api/v1/addons/{addonName} addon:detail
+hub GET /api/v1/addons/{addonName}/config_templates addon:enable
 hub GET /api/v1/addons/{addonName}/status addon:status
 hub GET /api/v1/applications/ signed-in
 hub GET /api/v1/applications/{appName} application:detail
@@ -187,6 +188,7 @@ hub GET /view/cloudshell/{subpath:*} cloudshell:create
 hub PATCH /scim/v2/Groups/{id} scim-secret
 hub PATCH /scim/v2/Users/{id} scim-secret
 hub POST /api/v1/addon_registries/ addonRegistry:create
+hub POST /api/v1/addons/{addonName}/credentials addon:enable
 hub POST /api/v1/addons/{addonName}/disable addon:disable
 hub POST /api/v1/addons/{addonName}/enable addon:enable
 hub POST /api/v1/addons/{addonName}/plan addon:enable

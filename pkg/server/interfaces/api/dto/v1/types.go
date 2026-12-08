@@ -373,6 +373,36 @@ type ConfigTemplateDetail struct {
 	OutputSchema *openapi3.Schema `json:"outputSchema,omitempty"`
 }
 
+// AddonConfigTemplate is a system Config template an addon version ships, as its
+// registry serves it, so its credentials can be made before the addon is enabled.
+type AddonConfigTemplate struct {
+	ConfigTemplate
+	// Installed means a template of that name is on the cluster, and the
+	// Configs API serves it instead.
+	Installed bool            `json:"installed"`
+	UISchema  schema.UISchema `json:"uiSchema"`
+}
+
+// CreateAddonCredentialRequest writes the Secret an addon's Config template
+// renders, into vela-system, before the addon is enabled.
+type CreateAddonCredentialRequest struct {
+	Registry    string                 `json:"registry"`
+	Version     string                 `json:"version"`
+	Template    string                 `json:"template" validate:"required"`
+	Name        string                 `json:"name" validate:"checkname"`
+	Alias       string                 `json:"alias"`
+	Description string                 `json:"description"`
+	Properties  map[string]interface{} `json:"properties"`
+}
+
+// AddonCredential is the Secret an addon credential was written to.
+type AddonCredential struct {
+	// Secret is the namespace and name, as vela-system/<name>.
+	Secret string `json:"secret"`
+	// Keys are the Secret's keys the template wrote.
+	Keys []string `json:"keys"`
+}
+
 // Config define the metadata of a config
 type Config struct {
 	Template    config.NamespacedName  `json:"template"`

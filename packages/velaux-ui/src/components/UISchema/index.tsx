@@ -2,7 +2,15 @@ import React, { Component } from 'react';
 
 import { InstallWithChoice } from '../InstallWithChoice';
 import { Translation } from '../Translation';
-import type { ExpressionStep, GroupOption, ParamCondition, UIParam, UIParamValidate, Definition } from '@velaux/data';
+import type {
+  AddonRef,
+  ExpressionStep,
+  GroupOption,
+  ParamCondition,
+  UIParam,
+  UIParamValidate,
+  Definition,
+} from '@velaux/data';
 
 import type { Rule } from '@alifd/field';
 import { Balloon, Form, Input, Radio, Select, Field, Switch, Divider, Collapse } from '@alifd/next';
@@ -30,7 +38,6 @@ import KVList from '../../extends/KVList';
 import MemoryNumber from '../../extends/MemoryNumber';
 import PolicySelect from '../../extends/PolicySelect';
 import SecretKeySelect from '../../extends/SecretKeySelect';
-import SecretSelect from '../../extends/SecretSelect';
 import Strings from '../../extends/Strings';
 import Numbers from '../../extends/Numbers';
 import Structs from '../../extends/Structs';
@@ -42,7 +49,7 @@ import { checkDraftExpression, checkExpression } from '../../api/application';
 import { latestByKey } from '../../utils/latest';
 import { showsExpression } from '../../utils/expressionMode';
 import type { ExpressionEnv } from '../../extends/ExpressionEditor';
-import OptionsFromSelect, { isOptionsSource } from '../../extends/OptionsFromSelect';
+import OptionsFromSelect, { isOptionsSource, secretSource } from '../../extends/OptionsFromSelect';
 import { checkImageName, replaceUrl } from '../../utils/common';
 import { isInstallWithField } from '../../utils/installWith';
 import { locale } from '../../utils/locale';
@@ -132,6 +139,9 @@ type Props = {
   // providedAddons are the addons the form installs itself, such as an addon's
   // own dependencies, which a parameter that requires one may count on.
   providedAddons?: string[];
+  // addon is the addon version the form enables, whose own Config templates
+  // make the Secrets its fields name before it is installed.
+  addon?: AddonRef;
   // submitted says the page hosting the form has tried to save it. Until it
   // has, a field shows its errors only once it has been changed.
   submitted?: boolean;
@@ -245,7 +255,6 @@ type State = {
   // field with an error.
   tab?: string;
   errorTabs?: string[];
-  secretKeys?: string[];
   advanced: boolean;
   codeError?: string;
   // expressionKeys records the params switched to or from an expression;
@@ -305,7 +314,6 @@ class UISchema extends Component<Props, State> {
       this.props.registerForm(this.form);
     }
     this.state = {
-      secretKeys: [],
       advanced: props.advanced || false,
       expressionKeys: {},
       oneOfChoice: {},
@@ -976,6 +984,7 @@ class UISchema extends Component<Props, State> {
               <OptionsFromSelect
                 source={param.style?.optionsFrom || ''}
                 appName={this.props.expressions?.appName}
+                addon={this.props.addon}
                 disabled={disableEdit}
                 placeholder={param.style?.placeholder}
                 {...init(param.jsonKey, {
@@ -1339,13 +1348,14 @@ class UISchema extends Component<Props, State> {
                 disabled={disableEdit}
                 key={param.jsonKey}
               >
-                <SecretSelect
+                <OptionsFromSelect
+                  source={secretSource}
+                  freeText
+                  appName={this.props.expressions?.appName}
                   disabled={disableEdit}
-                  setKeys={(keys: string[]) => {
-                    this.setState({ secretKeys: keys });
-                  }}
+                  placeholder={i18n.t('Please select a config or input a secret name').toString()}
                   {...init(param.jsonKey, {
-                    initValue: this.props.value?.name || param.validate?.defaultValue,
+                    initValue: initValue,
                     rules: convertRule(param.validate),
                   })}
                 />
@@ -1363,9 +1373,8 @@ class UISchema extends Component<Props, State> {
               >
                 <SecretKeySelect
                   disabled={disableEdit}
-                  secretKeys={this.state.secretKeys}
                   {...init(param.jsonKey, {
-                    initValue: this.props.value?.key || param.validate?.defaultValue,
+                    initValue: initValue,
                     rules: convertRule(param.validate),
                   })}
                 />
@@ -1547,6 +1556,7 @@ class UISchema extends Component<Props, State> {
                     parentScope={this.scope()}
                     expressions={this.props.expressions}
                     providedAddons={this.props.providedAddons}
+                    addon={this.props.addon}
                     mode={this.props.mode}
                     deployed={this.props.deployed}
                   />
@@ -1629,6 +1639,7 @@ class UISchema extends Component<Props, State> {
                 <UISchema
                   uiSchema={param.subParameters}
                   providedAddons={this.props.providedAddons}
+                  addon={this.props.addon}
                   registerForm={(form: Field) => {
                     this.onRegisterForm(param.jsonKey, form);
                   }}

@@ -17,6 +17,36 @@ export interface ConfigTemplateDetail extends ConfigTemplate {
   uiSchema: UIParam[];
 }
 
+// AddonRef names the addon version a form enables.
+export interface AddonRef {
+  name: string;
+  registry?: string;
+  version?: string;
+}
+
+// AddonConfigTemplate is a system Config template an addon version ships, as
+// its registry serves it. installed says the cluster already has one of that
+// name, which the Configs API then serves.
+export interface AddonConfigTemplate extends ConfigTemplate {
+  installed: boolean;
+  uiSchema: UIParam[];
+}
+
+export interface CreateAddonCredentialRequest {
+  template: string;
+  name: string;
+  alias?: string;
+  description?: string;
+  properties: Record<string, any>;
+}
+
+// AddonCredential is the Secret an addon credential was written to, as
+// vela-system/<name>, and the keys it holds.
+export interface AddonCredential {
+  secret: string;
+  keys: string[];
+}
+
 export interface ListTemplateResponse {
   templates?: ConfigTemplate[];
 }
