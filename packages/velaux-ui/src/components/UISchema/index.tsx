@@ -61,6 +61,7 @@ import SwitchMap from '../../extends/SwitchMap';
 import ScheduleInput from '../../extends/ScheduleInput';
 import { checkCron, checkDuration } from '../../utils/schedule';
 import { chosenOption, keepForOption, optionParams, splitOptions } from '../../utils/oneOf';
+import { alwaysOn } from '../../utils/needsInput';
 import { isSwitchMap } from '../../utils/switchMap';
 import GenerateValue from '../../extends/GenerateValue';
 import { conditionsHold, visibleValues, withDefaults } from '../../utils/conditions';
@@ -1517,7 +1518,8 @@ class UISchema extends Component<Props, State> {
                   title={shownLabel}
                   disableAddon={!!needs}
                   closed={true}
-                  required={required}
+                  required={required && !alwaysOn(param)}
+                  alwaysShow={alwaysOn(param)}
                   emptyValue={{}}
                   field={this.form}
                   jsonKey={param.jsonKey || ''}

@@ -22,6 +22,7 @@ type Props = {
   field?: Field;
   jsonKey?: string;
   propertyValue?: any;
+  // alwaysShow draws the group open, with no switch: it is always set.
   alwaysShow?: boolean;
   disableAddon?: boolean;
   onChange?: (values: any) => void;
@@ -105,7 +106,7 @@ class Group extends React.Component<Props, State> {
                   <div className="group-title-desc">{description}</div>
                 </Col>
                 <Col span={'3'} className="flexcenter">
-                  <If condition={!required}>
+                  <If condition={!required && !this.props.alwaysShow}>
                     <Switch
                       size="small"
                       defaultChecked={required}
