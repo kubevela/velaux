@@ -49,6 +49,7 @@ import { locale } from '../../utils/locale';
 import { getValue } from '../../utils/utils';
 import { asWritten } from '../../utils/i18nOptions';
 import { labelledOptions } from '../../utils/optionLabels';
+import { matchesChoice, searchable } from '../../utils/selectSearch';
 import { immutableLocked } from '../../utils/immutable';
 import { fallbackUIType } from '../../utils/fallbackUIType';
 import { enabledAddonNames } from '../../utils/enabledAddons';
@@ -621,6 +622,8 @@ class UISchema extends Component<Props, State> {
             value={inMore ? chosen.label : undefined}
             onChange={(v: string) => this.chooseOneOf(param, v)}
             dataSource={more.map((o) => ({ label: o.label, value: o.label }))}
+            showSearch={searchable(more)}
+            filter={matchesChoice}
           />
         )}
       </div>
@@ -1136,7 +1139,14 @@ class UISchema extends Component<Props, State> {
                 />
               </Form.Item>
             );
-          case 'Select':
+          case 'Select': {
+            const choices = choiceOptions(
+              param,
+              labelledOptions(param, param.validate?.options || []),
+              this.state.enabledAddons,
+              this.props.providedAddons || [],
+              requiresAddonReason
+            );
             return (
               <Form.Item
                 required={required}
@@ -1162,17 +1172,14 @@ class UISchema extends Component<Props, State> {
                       initValue: initValue,
                       rules: [...convertRule(param.validate), choiceRule],
                     })}
-                    dataSource={choiceOptions(
-                      param,
-                      labelledOptions(param, param.validate?.options || []),
-                      this.state.enabledAddons,
-                      this.props.providedAddons || [],
-                      requiresAddonReason
-                    )}
+                    dataSource={choices}
+                    showSearch={searchable(choices)}
+                    filter={matchesChoice}
                   />
                 )}
               </Form.Item>
             );
+          }
           case 'Number':
             return (
               <Form.Item
