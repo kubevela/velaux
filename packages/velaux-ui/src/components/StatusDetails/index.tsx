@@ -2,8 +2,10 @@ import React from 'react';
 
 import type { ComponentStatus } from '@velaux/data';
 
-import { detailEntries } from '../../utils/status';
-import type { DetailEntry } from '../../utils/status';
+import { detailEntries, statusTraits } from '../../utils/status';
+import type { DetailEntry, TraitState } from '../../utils/status';
+import { StatusBadge } from '../StatusBadge';
+import type { Tone } from '../StatusBadge';
 import { Translation } from '../Translation';
 
 import './index.less';
@@ -21,13 +23,17 @@ export function DetailList(props: { entries: DetailEntry[] }) {
   );
 }
 
-// StatusDetails shows the details a component's definition, and each of its
-// traits' definitions, report in status.details.
+const traitBadges: Record<TraitState, { tone: Tone; label: string }> = {
+  healthy: { tone: 'healthy', label: 'Healthy' },
+  pending: { tone: 'progressing', label: 'Pending' },
+  unhealthy: { tone: 'unhealthy', label: 'Unhealthy' },
+};
+
+// StatusDetails shows the details a component's definition reports in
+// status.details, and each trait's health, message and details.
 export const StatusDetails = (props: { status: ComponentStatus }) => {
   const componentEntries = detailEntries(props.status.details);
-  const traits = (props.status.traits || [])
-    .map((trait) => ({ type: trait.type, entries: detailEntries(trait.details) }))
-    .filter((trait) => trait.entries.length > 0);
+  const traits = statusTraits(props.status);
   return (
     <div className="status-details">
       {componentEntries.length > 0 && (
@@ -41,9 +47,13 @@ export const StatusDetails = (props: { status: ComponentStatus }) => {
       {traits.map((trait, index) => (
         <div className="status-details-section" key={`${trait.type}-${index}`}>
           <div className="status-details-title">
-            <Translation>Trait</Translation>: {trait.type}
+            <span>
+              <Translation>Trait</Translation>: {trait.type}
+            </span>
+            <StatusBadge tone={traitBadges[trait.state].tone} label={traitBadges[trait.state].label} />
           </div>
-          <DetailList entries={trait.entries} />
+          {trait.message && <div className="status-details-message">{trait.message}</div>}
+          {trait.entries.length > 0 && <DetailList entries={trait.entries} />}
         </div>
       ))}
     </div>
