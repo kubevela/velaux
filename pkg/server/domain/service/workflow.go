@@ -546,6 +546,10 @@ func (w *workflowServiceImpl) SyncWorkflowRecord(ctx context.Context, appPrimary
 	if err := w.Store.Get(ctx, r); err != nil {
 		return err
 	}
+	if r.AppPrimaryKey != appPrimaryKey {
+		klog.Warningf("workflow record %s belongs to application %s, not %s; not synced", r.Name, pkgUtils.Sanitize(r.AppPrimaryKey), pkgUtils.Sanitize(appPrimaryKey))
+		return nil
+	}
 	records := []*model.WorkflowRecord{r}
 	// if the workflow is restarted, sync the old unfinished workflow record
 	unfinished := &model.WorkflowRecord{
@@ -932,8 +936,9 @@ func (w *workflowServiceImpl) CountWorkflow(ctx context.Context, app *model.Appl
 
 func (w *workflowServiceImpl) GetWorkflowRecord(ctx context.Context, workflow *model.Workflow, recordName string) (*model.WorkflowRecord, error) {
 	var record = &model.WorkflowRecord{
-		WorkflowName: workflow.Name,
-		Name:         recordName,
+		AppPrimaryKey: workflow.AppPrimaryKey,
+		WorkflowName:  workflow.Name,
+		Name:          recordName,
 	}
 	res, err := w.Store.List(ctx, record, nil)
 	if err != nil {

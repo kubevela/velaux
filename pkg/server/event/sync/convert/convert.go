@@ -231,6 +231,18 @@ func FromCRTargets(ctx context.Context, cli client.Client, targetApp *v1beta1.Ap
 	return targets, targetNames
 }
 
+// RecordName names the workflow record of an application's current run. A
+// record is stored by its name alone, so an application VelaUX keys by name
+// and namespace, because another namespace holds the name, gets its namespace
+// in its record names too.
+func RecordName(app *v1beta1.Application, appPrimaryKey string) string {
+	name := strings.Replace(app.Status.Workflow.AppRevision, ":", "-", 1)
+	if appPrimaryKey != app.Name {
+		return name + "-" + app.Namespace
+	}
+	return name
+}
+
 // FromCRWorkflowRecord convert the workflow status to workflow record
 func FromCRWorkflowRecord(app *v1beta1.Application, workflow model.Workflow, revision *model.ApplicationRevision) *model.WorkflowRecord {
 	if app.Status.Workflow == nil || app.Status.Workflow.AppRevision == "" || revision == nil {
@@ -257,7 +269,7 @@ func FromCRWorkflowRecord(app *v1beta1.Application, workflow model.Workflow, rev
 		WorkflowName:       workflow.Name,
 		WorkflowAlias:      workflow.Alias,
 		AppPrimaryKey:      workflow.AppPrimaryKey,
-		Name:               strings.Replace(app.Status.Workflow.AppRevision, ":", "-", 1),
+		Name:               RecordName(app, workflow.AppPrimaryKey),
 		Namespace:          app.Namespace,
 		Finished:           model.UnFinished,
 		StartTime:          app.Status.Workflow.StartTime.Time,

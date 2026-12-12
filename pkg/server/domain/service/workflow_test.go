@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/pkg/oam"
 	"github.com/oam-dev/kubevela/pkg/utils/apply"
@@ -346,6 +347,22 @@ var _ = Describe("Test workflow service functions", Ordered, func() {
 		err = workflowService.Store.Get(ctx, anotherRevision)
 		Expect(err).Should(BeNil())
 		Expect(anotherRevision.Status).Should(Equal(model.RevisionStatusFail))
+	})
+
+	It("Test another application's record of the same name is left alone", func() {
+		ctx := context.TODO()
+		Expect(workflowService.Store.Add(ctx, &model.WorkflowRecord{
+			AppPrimaryKey: "shop", Name: "shop-v1", WorkflowName: "workflow", Finished: "false", Message: "shop's run",
+		})).Should(BeNil())
+		app := &v1beta1.Application{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "other", Annotations: map[string]string{"example.com/run": "other"}},
+			Status:     common.AppStatus{Workflow: &common.WorkflowStatus{AppRevision: "shop-v1", Message: "the other run"}},
+		}
+		Expect(workflowService.SyncWorkflowRecord(ctx, "shop-other", "shop-v1", app, nil)).Should(BeNil())
+		record := &model.WorkflowRecord{Name: "shop-v1"}
+		Expect(workflowService.Store.Get(ctx, record)).Should(BeNil())
+		Expect(record.AppPrimaryKey).Should(Equal("shop"))
+		Expect(record.Message).Should(Equal("shop's run"))
 	})
 
 	It("Test CreateRecord function", func() {
