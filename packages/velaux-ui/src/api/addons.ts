@@ -1,4 +1,11 @@
-import type { AddonPlan, EnableAddonRequest } from '@velaux/data';
+import type {
+  AddonConfigTemplate,
+  AddonCredential,
+  AddonPlan,
+  AddonRef,
+  CreateAddonCredentialRequest,
+  EnableAddonRequest,
+} from '@velaux/data';
 import { getDomain } from '../utils/common';
 
 import { addons, addonRegistries, enabledAddon } from './productionLink';
@@ -89,4 +96,23 @@ export function planAddon(params: EnableAddonRequest): Promise<AddonPlan> {
     },
     true
   ).then((res) => res);
+}
+
+// getAddonConfigTemplates lists the system Config templates an addon version
+// ships, read from its registry.
+export function getAddonConfigTemplates(addon: AddonRef): Promise<AddonConfigTemplate[]> {
+  return get(`${base + addons}/${addon.name}/config_templates`, {
+    params: { registry: addon.registry || '', version: addon.version || '' },
+    customError: true,
+  });
+}
+
+// createAddonCredential writes the Secret one of those templates renders into
+// vela-system, before the addon is enabled.
+export function createAddonCredential(addon: AddonRef, req: CreateAddonCredentialRequest): Promise<AddonCredential> {
+  return post(
+    `${base + addons}/${addon.name}/credentials`,
+    { ...req, registry: addon.registry || '', version: addon.version || '' },
+    true
+  );
 }

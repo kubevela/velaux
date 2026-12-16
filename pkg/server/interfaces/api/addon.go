@@ -110,6 +110,29 @@ func (s *addon) GetWebServiceRoute() *restful.WebService {
 		Param(ws.PathParameter("addonName", "addon name to plan").DataType("string").Required(true)).
 		Writes(apis.AddonPlanResponse{}))
 
+	// the system Config templates an addon version ships, from its registry
+	ws.Route(ws.GET("/{addonName}/config_templates").To(s.listAddonConfigTemplates).
+		Doc("list the system config templates an addon ships").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Filter(s.RbacService.CheckPerm("addon", "enable")).
+		Returns(200, "OK", []apis.AddonConfigTemplate{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Param(ws.PathParameter("addonName", "addon name").DataType("string").Required(true)).
+		Param(ws.QueryParameter("registry", "the registry the addon is read from").DataType("string")).
+		Param(ws.QueryParameter("version", "the addon version").DataType("string")).
+		Writes([]apis.AddonConfigTemplate{}))
+
+	// create the Secret one of those templates renders, before the addon is enabled
+	ws.Route(ws.POST("/{addonName}/credentials").To(s.createAddonCredential).
+		Doc("create an addon's credential Secret in vela-system from its config template").
+		Metadata(restfulspec.KeyOpenAPITags, tags).
+		Reads(apis.CreateAddonCredentialRequest{}).
+		Filter(s.RbacService.CheckPerm("addon", "enable")).
+		Returns(201, "Created", apis.AddonCredential{}).
+		Returns(400, "Bad Request", bcode.Bcode{}).
+		Param(ws.PathParameter("addonName", "addon name").DataType("string").Required(true)).
+		Writes(apis.AddonCredential{}))
+
 	// disable addon
 	ws.Route(ws.POST("/{addonName}/disable").To(s.disableAddon).
 		Doc("disable an addon").
@@ -174,6 +197,37 @@ func (s *addon) detailAddon(req *restful.Request, res *restful.Response) {
 		return
 	}
 
+}
+
+func (s *addon) listAddonConfigTemplates(req *restful.Request, res *restful.Response) {
+	list, err := s.AddonService.ListAddonConfigTemplates(req.Request.Context(), req.PathParameter("addonName"), req.QueryParameter("registry"), req.QueryParameter("version"))
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteEntity(list); err != nil {
+		bcode.ReturnError(req, res, err)
+	}
+}
+
+func (s *addon) createAddonCredential(req *restful.Request, res *restful.Response) {
+	var createReq apis.CreateAddonCredentialRequest
+	if err := req.ReadEntity(&createReq); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := validate.Struct(&createReq); err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	cred, err := s.AddonService.CreateAddonCredential(req.Request.Context(), req.PathParameter("addonName"), createReq)
+	if err != nil {
+		bcode.ReturnError(req, res, err)
+		return
+	}
+	if err := res.WriteHeaderAndEntity(201, cred); err != nil {
+		bcode.ReturnError(req, res, err)
+	}
 }
 
 func (s *addon) enableAddon(req *restful.Request, res *restful.Response) {

@@ -1,6 +1,16 @@
 import { expect } from 'chai';
 
-import { configList, configScope, configTemplates, mergeConfigs, namedTemplates, ownConfigs } from '../configSource';
+import {
+  configList,
+  configScope,
+  configTemplates,
+  creatableTemplates,
+  listedConfig,
+  listedTemplates,
+  mergeConfigs,
+  namedTemplates,
+  ownConfigs,
+} from '../configSource';
 
 describe('configs options source', () => {
   it('names one template', () => {
@@ -64,5 +74,24 @@ describe('configs options source', () => {
   it("keeps only the project's own Configs from a project's list", () => {
     const list = [{ name: 'hf-token' }, { name: 'ghcr-pull', shared: true }, { name: 'team', shared: false }];
     expect(ownConfigs(list)).to.deep.equal([{ name: 'hf-token' }, { name: 'team', shared: false }]);
+  });
+
+  it('lists each named template, or every Config when the source names none', () => {
+    expect(listedTemplates('configs:hf-creds,s3-creds')).to.deep.equal(['hf-creds', 's3-creds']);
+    expect(listedTemplates('configs:')).to.deep.equal([undefined]);
+    expect(listedTemplates('configs:;scope=project')).to.deep.equal([undefined]);
+  });
+
+  it('makes a new Config from the named templates, or from any when the source names none', () => {
+    expect(creatableTemplates('configs:hf-creds')).to.deep.equal(['hf-creds']);
+    expect(creatableTemplates('configs:')).to.equal(undefined);
+  });
+
+  it('distributes only a value that names a listed Config', () => {
+    const options = [{ label: 'Docker Hub', value: 'docker-hub' }];
+    expect(listedConfig('docker-hub', options)).to.equal(true);
+    expect(listedConfig('docker', options)).to.equal(false);
+    expect(listedConfig('', options)).to.equal(false);
+    expect(listedConfig(undefined, options)).to.equal(false);
   });
 });

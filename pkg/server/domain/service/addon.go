@@ -41,9 +41,11 @@ import (
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	"github.com/oam-dev/kubevela/apis/types"
 	pkgaddon "github.com/oam-dev/kubevela/pkg/addon"
+	"github.com/oam-dev/kubevela/pkg/config"
 	"github.com/oam-dev/kubevela/pkg/definition"
 	"github.com/oam-dev/kubevela/pkg/multicluster"
 	"github.com/oam-dev/kubevela/pkg/oam"
+	velautils "github.com/oam-dev/kubevela/pkg/utils"
 	addonutil "github.com/oam-dev/kubevela/pkg/utils/addon"
 	"github.com/oam-dev/kubevela/pkg/utils/apply"
 	velaerr "github.com/oam-dev/kubevela/pkg/utils/errors"
@@ -70,6 +72,8 @@ type AddonService interface {
 	DisableAddon(ctx context.Context, name string, force bool) error
 	ListEnabledAddon(ctx context.Context) ([]*apis.AddonBaseStatus, error)
 	UpdateAddon(ctx context.Context, name string, args apis.EnableAddonRequest) error
+	ListAddonConfigTemplates(ctx context.Context, name, registry, version string) ([]*apis.AddonConfigTemplate, error)
+	CreateAddonCredential(ctx context.Context, name string, req apis.CreateAddonCredentialRequest) (*apis.AddonCredential, error)
 	Init(ctx context.Context) error
 }
 
@@ -140,6 +144,7 @@ type addonServiceImpl struct {
 	KubeClient         client.Client              `inject:"kubeClient"`
 	KubeConfig         *rest.Config               `inject:"kubeConfig"`
 	Apply              apply.Applicator           `inject:"apply"`
+	ConfigFactory      config.Factory             `inject:"configFactory"`
 	discoveryClient    *discovery.DiscoveryClient
 	mutex              *sync.RWMutex
 }
@@ -154,38 +159,11 @@ func (u *addonServiceImpl) Init(ctx context.Context) error {
 
 // GetAddon will get addon information
 func (u *addonServiceImpl) GetAddon(ctx context.Context, name string, registry string, version string) (*apis.DetailAddonResponse, error) {
-	var addon *pkgaddon.UIData
-	var from pkgaddon.Registry
-	if registry == "" {
-		registries, err := u.RegistryDS.ListRegistries(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range registries {
-			addon, err = u.addonRegistryCache.GetUIData(r, name, version)
-			if err != nil && !errors.Is(err, pkgaddon.ErrNotExist) {
-				return nil, err
-			}
-			if addon != nil {
-				from, registry = r, r.Name
-				break
-			}
-		}
-	} else {
-		addonRegistry, err := u.RegistryDS.GetRegistry(ctx, registry)
-		if err != nil {
-			return nil, err
-		}
-		addon, err = u.addonRegistryCache.GetUIData(addonRegistry, name, version)
-		if err != nil && !errors.Is(err, pkgaddon.ErrNotExist) {
-			return nil, err
-		}
-		from = addonRegistry
+	addon, from, err := u.registryAddon(ctx, name, registry, version)
+	if err != nil {
+		return nil, err
 	}
-
-	if addon == nil {
-		return nil, bcode.ErrAddonNotExist
-	}
+	registry = from.Name
 
 	addon.UISchema = renderAddonCustomUISchema(ctx, u.KubeClient, name, addonDefaultUISchema(addon))
 
@@ -199,9 +177,46 @@ func (u *addonServiceImpl) GetAddon(ctx context.Context, name string, registry s
 	if pkg, err := pkgaddon.LoadInstallPackage(apiutils.AsVelaUXAdmin(ctx), u.KubeClient, from, u.addonRegistryCache, name, addon.Version); err == nil {
 		a.Definitions = append(a.Definitions, crateDefinitions(pkg)...)
 	} else {
-		klog.V(4).Infof("crate definitions of addon %s not listed: %v", name, err)
+		klog.V(4).Infof("crate definitions of addon %s not listed: %s", velautils.Sanitize(name), velautils.Sanitize(err.Error()))
 	}
 	return a, nil
+}
+
+// registryAddon reads an addon version from the named registry, or from the
+// first registry that has it.
+func (u *addonServiceImpl) registryAddon(ctx context.Context, name, registry, version string) (*pkgaddon.UIData, pkgaddon.Registry, error) {
+	var addon *pkgaddon.UIData
+	var from pkgaddon.Registry
+	if registry == "" {
+		registries, err := u.RegistryDS.ListRegistries(ctx)
+		if err != nil {
+			return nil, from, err
+		}
+		for _, r := range registries {
+			addon, err = u.addonRegistryCache.GetUIData(r, name, version)
+			if err != nil && !errors.Is(err, pkgaddon.ErrNotExist) {
+				return nil, from, err
+			}
+			if addon != nil {
+				from = r
+				break
+			}
+		}
+	} else {
+		addonRegistry, err := u.RegistryDS.GetRegistry(ctx, registry)
+		if err != nil {
+			return nil, from, err
+		}
+		addon, err = u.addonRegistryCache.GetUIData(addonRegistry, name, version)
+		if err != nil && !errors.Is(err, pkgaddon.ErrNotExist) {
+			return nil, from, err
+		}
+		from = addonRegistry
+	}
+	if addon == nil {
+		return nil, from, bcode.ErrAddonNotExist
+	}
+	return addon, from, nil
 }
 
 // addonDetail is the addon's detail as read from registry.

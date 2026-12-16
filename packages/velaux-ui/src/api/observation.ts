@@ -45,14 +45,6 @@ export function listCloudResources(params: { appNs: string; appName: string; pro
   return query(urlParams, params.project);
 }
 
-export function listCloudResourceSecrets(params: { appNs: string; appName?: string; project: string }) {
-  let urlParams = `cloud-resource-secret-view{appNs=${params.appNs}}`;
-  if (params.appName) {
-    urlParams = `cloud-resource-secret-view{appNs=${params.appNs},appName=${params.appName}}`;
-  }
-  return query(urlParams, params.project);
-}
-
 export function listApplicationService(params: {
   appNs: string;
   appName: string;

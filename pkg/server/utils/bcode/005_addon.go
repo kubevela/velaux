@@ -84,6 +84,23 @@ var (
 	// ErrAddonUpgradeNeedsAcknowledgement means an upgrade crosses a breaking
 	// boundary the user has not accepted
 	ErrAddonUpgradeNeedsAcknowledgement = NewBcode(400, 50024, "")
+
+	// ErrAddonConfigTemplateNotExist means the addon version ships no system
+	// Config template of that name
+	ErrAddonConfigTemplateNotExist = NewBcode(404, 50025, "the addon ships no system config template of that name")
+
+	// ErrAddonConfigTemplateNotSecret means the template writes more than a
+	// Secret, which only the Configs API can make
+	ErrAddonConfigTemplateNotSecret = NewBcode(400, 50026, "the config template writes more than a Secret: enable the addon, then create it as a Config")
+
+	// ErrAddonCredentialExist means a Secret of that name is already in vela-system
+	ErrAddonCredentialExist = NewBcode(409, 50027, "a Secret of that name is already in vela-system: pick it, or name another")
+
+	// ErrAddonCredentialForbidden means the user may not create Secrets in vela-system
+	ErrAddonCredentialForbidden = NewBcode(403, 50028, "you may not create Secrets in vela-system")
+
+	// ErrAddonCredentialInvalid means the properties fail the template's checks
+	ErrAddonCredentialInvalid = NewBcode(400, 50029, "")
 )
 
 // isGithubRateLimit check if error is github rate limit

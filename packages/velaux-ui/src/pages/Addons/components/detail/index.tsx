@@ -725,6 +725,11 @@ class AddonDetailDialog extends React.Component<Props, State> {
                       ref={this.uiSchemaRef}
                       mode={this.state.mode}
                       providedAddons={(addonDetailInfo?.dependencies || []).map((d) => d.name)}
+                      addon={
+                        addonDetailInfo?.name
+                          ? { name: addonDetailInfo.name, registry: addonDetailInfo.registryName, version: version }
+                          : undefined
+                      }
                     />
                   )}
                 </Row>
