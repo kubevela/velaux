@@ -3,6 +3,7 @@
 
 import type { UIParam } from '@velaux/data';
 
+import { needsInput } from './needsInput';
 import { isSwitchMap } from './switchMap';
 
 // shortTypes are the widgets narrow enough to share a row with others.
@@ -82,7 +83,7 @@ export function tabOf(param: UIParam): string {
 
 export type FormTab = {
   name: string;
-  // required says the tab holds a required field.
+  // required says the tab holds a field that must be filled in.
   required: boolean;
 };
 
@@ -98,7 +99,7 @@ export function formTabs(shown: UIParam[]): FormTab[] {
       tab = { name, required: false };
       tabs.push(tab);
     }
-    if (p.validate?.required) {
+    if (needsInput(p)) {
       tab.required = true;
     }
   });
