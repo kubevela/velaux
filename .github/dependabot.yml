@@ -21,6 +21,10 @@ updates:
       # The KubeVela modules are re-pinned together with each KubeVela bump.
       - dependency-name: github.com/oam-dev/*
       - dependency-name: github.com/kubevela/*
+      # CUE has to match the version the pinned KubeVela evaluates with, so it moves with each KubeVela bump.
+      - dependency-name: cuelang.org/go
+      # The cloudtty API types have to match the CRDs the cloudshell addon installs.
+      - dependency-name: github.com/cloudtty/cloudtty
     groups:
       # Minor and patch updates arrive as one weekly PR; each major stays on its own.
       go-minor-patch:
