@@ -47,29 +47,29 @@ jobs:
     if: needs.detect-noop.outputs.noop != 'true'
 
     steps:
-      - name: Set up Go
-        uses: actions/setup-go@cdcb36043654635271a94b9a6d1392de5bb323a7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-        id: go
-
       - name: Check out code into the Go module directory
         uses: actions/checkout@6ccd57f4c5d15bdc2fef309bd9fb6cc9db2ef1c6
         with:
           submodules: true
 
-      - name: Cache Go Dependencies
-        uses: actions/cache@v4
+      - name: Set up Go
+        uses: actions/setup-go@cdcb36043654635271a94b9a6d1392de5bb323a7
         with:
-          path: .work/pkg
-          key: ${{ runner.os }}-pkg-${{ hashFiles('**/go.sum') }}
-          restore-keys: ${{ runner.os }}-pkg-
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+        id: go
 
-      - name: Install ginkgo
-        run: |
-          go install github.com/onsi/ginkgo/v2/ginkgo@v2.23.4
-          echo "Ginkgo version:"
-          $(go env GOPATH)/bin/ginkgo version
+      # Each job keeps its own module and build cache, since they compile different things; main saves them.
+      - name: Restore Go cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-unit-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-unit-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-unit-
 
       - name : Set up MySQL
         uses: mirromutth/mysql-action@v1.1
@@ -97,6 +97,16 @@ jobs:
 
       - name: Run api server unit test
         run: make unit-test-server-ci
+
+      - name: Save Go cache
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-unit-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+
       - name: Upload coverage report
         uses: codecov/codecov-action@e28ff129e5465c2c0dcc6f003fc735cb6ae0c673
         with:
@@ -110,6 +120,7 @@ jobs:
     # env, so the version is repeated here: bump both, and the required check.
     name: server-e2e-tests (v1.26)
     runs-on: ubuntu-22.04
+    timeout-minutes: 40
     needs: [ detect-noop ]
     if: needs.detect-noop.outputs.noop != 'true'
     env:
@@ -119,16 +130,35 @@ jobs:
       cancel-in-progress: true
 
     steps:
-      - name: Set up Go
-        uses: actions/setup-go@cdcb36043654635271a94b9a6d1392de5bb323a7
-        with:
-          go-version: ${{ env.GO_VERSION }}
-        id: go
-
       - name: Check out code into the Go module directory
         uses: actions/checkout@6ccd57f4c5d15bdc2fef309bd9fb6cc9db2ef1c6
         with:
           submodules: true
+
+      - name: Set up Go
+        uses: actions/setup-go@cdcb36043654635271a94b9a6d1392de5bb323a7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+        id: go
+
+      # Each job keeps its own module and build cache, since they compile different things; main saves them.
+      - name: Restore Go cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-e2e-
+
+      # Compiles while the image builds and the clusters start; "Wait for the e2e test build" collects it.
+      - name: Start the e2e test build
+        run: |
+          nohup bash -c 'make e2e-server-test-build > /tmp/e2e-build.log 2>&1; echo $? > /tmp/e2e-build.rc' > /dev/null 2>&1 &
+
       - name: Build docker image
         id: docker_build
         uses: docker/build-push-action@1a162644f9a7e87d8f4b053101d1d9a712edc18c
@@ -183,13 +213,19 @@ jobs:
           make load-image
           make enable-addon-no-replicas
           
+      - name: Wait for the e2e test build
+        run: |
+          for _ in $(seq 1 120); do [ -f /tmp/e2e-build.rc ] && break; sleep 10; done
+          cat /tmp/e2e-build.log
+          [ "$(cat /tmp/e2e-build.rc 2>/dev/null)" = 0 ]
+
       - name: Run server e2e test
         run: |
           export ALIYUN_ACCESS_KEY_ID=${{ secrets.ALIYUN_ACCESS_KEY_ID }}
           export ALIYUN_ACCESS_KEY_SECRET=${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
           export GITHUB_TOKEN=${{ secrets.GITHUB_TOKEN }}
           docker run --rm -v `pwd`/e2e-plugins:/plugins oamdev/velaux:latest cp -r -a /app/velaux/plugins/ /plugins/
-          make e2e-server-test
+          make e2e-server-test-run
 
       - name: Test addon enable
         run: |
@@ -205,3 +241,12 @@ jobs:
 
       - name: Clean e2e profile
         run: rm /tmp/e2e_apiserver_test.out
+
+      - name: Save Go cache
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-e2e-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
