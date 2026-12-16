@@ -56,7 +56,8 @@ install-core:
 	vela install -v v1.9.2 -y
 install-addon:
 	vela addon enable fluxcd
-	vela addon enable vela-workflow version="0.6.0" --override-definitions
+	# --version pins the addon package the vela CLI can install; the version parameter is the controller image tag.
+	vela addon enable vela-workflow --version=0.7.2 version="0.6.0" --override-definitions
 	kubectl wait --for=condition=Ready pod -l app=source-controller -n flux-system --timeout=600s
 	kubectl wait --for=condition=Ready pod -l app=helm-controller -n flux-system --timeout=600s
 	kubectl wait --for=condition=Ready pod -l app.kubernetes.io/name=vela-workflow -n vela-system --timeout=600s
