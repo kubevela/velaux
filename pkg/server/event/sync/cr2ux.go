@@ -30,6 +30,7 @@ import (
 
 	"github.com/kubevela/velaux/pkg/server/domain/model"
 	"github.com/kubevela/velaux/pkg/server/domain/service"
+	"github.com/kubevela/velaux/pkg/server/event/sync/convert"
 	"github.com/kubevela/velaux/pkg/server/infrastructure/datastore"
 )
 
@@ -160,14 +161,12 @@ func (c *CR2UX) syncAppCreatedByCLI(ctx context.Context, targetApp *v1beta1.Appl
 		klog.Infof("application %s/%s revision %s synced successful", targetApp.Name, targetApp.Namespace, syncedVersion)
 	}
 
-	var recordName string
-	if targetApp.Status.Workflow != nil {
-		recordName = strings.Replace(targetApp.Status.Workflow.AppRevision, ":", "-", 1)
-	} else {
+	if targetApp.Status.Workflow == nil {
 		klog.Warningf("app %s/%s has no revision in status, skip sync workflow status", targetApp.Namespace, targetApp.Name)
 		return nil
 	}
-	return c.workflowService.SyncWorkflowRecord(ctx, c.getAppMetaName(ctx, targetApp.Name, targetApp.Namespace), recordName, targetApp, nil)
+	appName := c.getAppMetaName(ctx, targetApp.Name, targetApp.Namespace)
+	return c.workflowService.SyncWorkflowRecord(ctx, appName, convert.RecordName(targetApp, appName), targetApp, nil)
 }
 
 // AddOrUpdate will sync application CR to storage of VelaUX automatically

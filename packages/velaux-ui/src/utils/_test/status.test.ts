@@ -3,7 +3,14 @@ import { assert } from 'chai';
 
 import type { ComponentStatus } from '@velaux/data';
 
-import { componentStatusKey, detailEntries, hasStatusDetails, summaryEntries, traitState } from '../status';
+import {
+  componentStatusKey,
+  detailEntries,
+  hasStatusDetails,
+  statusTraits,
+  summaryEntries,
+  traitState,
+} from '../status';
 
 function component(fields: Partial<ComponentStatus>): ComponentStatus {
   return {
@@ -42,6 +49,29 @@ describe('test status details', () => {
         component({ traits: [{ type: 'gateway', healthy: true, message: '', details: { host: 'api.example.com' } }] })
       )
     );
+  });
+
+  it('expands a row for a trait message alone', () => {
+    assert.isTrue(
+      hasStatusDetails(
+        component({ traits: [{ type: 'policy-exception', healthy: false, message: 'waiting for kyverno' }] })
+      )
+    );
+  });
+
+  it('lists each trait with a message or details, with its state', () => {
+    const status = component({
+      traits: [
+        { type: 'scaler', healthy: true, message: '' },
+        { type: 'policy-exception', healthy: false, message: 'waiting for kyverno' },
+        { type: 'gateway', healthy: true, message: 'ready', details: { host: 'api.example.com' } },
+        { type: 'sidecar', healthy: false, pending: true, message: '' },
+      ],
+    });
+    assert.deepEqual(statusTraits(status), [
+      { type: 'policy-exception', state: 'unhealthy', message: 'waiting for kyverno', entries: [] },
+      { type: 'gateway', state: 'healthy', message: 'ready', entries: [{ key: 'host', value: 'api.example.com' }] },
+    ]);
   });
 
   it('keys a component status by placement', () => {

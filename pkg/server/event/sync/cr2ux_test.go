@@ -224,6 +224,44 @@ var _ = Describe("Test CR convert to ux", func() {
 		Expect(kept.AppPrimaryKey).Should(Equal("addon-kserve"), "the record already stored is kept")
 	})
 
+	It("Test same-named applications in two namespaces keep their own workflow records", func() {
+		ctx := context.Background()
+		apps := map[string]*v1beta1.Application{}
+		for _, nsName := range []string{dbNamespace, "same-name-records-a", "same-name-records-b"} {
+			ns := corev1.Namespace{}
+			ns.Name = nsName
+			Expect(k8sClient.Create(ctx, &ns)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+		}
+		for _, nsName := range []string{"same-name-records-a", "same-name-records-b"} {
+			app := &v1beta1.Application{}
+			Expect(common2.ReadYamlToObject("testdata/test-app2.yaml", app)).Should(BeNil())
+			app.Name = "shop"
+			app.Namespace = nsName
+			rev := &v1beta1.ApplicationRevision{ObjectMeta: metav1.ObjectMeta{Name: "shop-v1", Namespace: nsName}}
+			rev.Spec.Application = *app.DeepCopy()
+			Expect(k8sClient.Create(ctx, rev)).Should(SatisfyAny(BeNil(), &util.AlreadyExistMatcher{}))
+			app.Annotations = map[string]string{"example.com/run": nsName}
+			app.Status.Workflow = &common.WorkflowStatus{AppRevision: "shop-v1", Message: "run in " + nsName}
+			Expect(cr2ux.AddOrUpdate(ctx, app)).Should(BeNil())
+			apps[nsName] = app
+		}
+		By("each namespace's run synced again, as the informer does")
+		for _, app := range apps {
+			Expect(cr2ux.AddOrUpdate(ctx, app)).Should(BeNil())
+		}
+
+		for _, nsName := range []string{"same-name-records-a", "same-name-records-b"} {
+			_, appKey, err := cr2ux.getApp(ctx, "shop", nsName)
+			Expect(err).Should(BeNil())
+			records, err := ds.List(ctx, &model.WorkflowRecord{AppPrimaryKey: appKey}, nil)
+			Expect(err).Should(BeNil())
+			Expect(records).Should(HaveLen(1), "application %s has its own record", appKey)
+			record := records[0].(*model.WorkflowRecord)
+			Expect(record.Namespace).Should(Equal(nsName))
+			Expect(record.Message).Should(Equal("run in "+nsName), "application %s's record shows its own run", appKey)
+		}
+	})
+
 	It("Test app updated and delete app", func() {
 		ctx := context.Background()
 		apName1 := "example"

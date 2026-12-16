@@ -13,11 +13,28 @@ export function detailEntries(details?: Record<string, string>): DetailEntry[] {
     .map((key) => ({ key, value: (details || {})[key] }));
 }
 
+// StatusTrait is a trait as a component's expanded row shows it.
+export interface StatusTrait {
+  type: string;
+  state: TraitState;
+  message: string;
+  entries: DetailEntry[];
+}
+
+// statusTraits keeps the traits that report a message or details.
+export function statusTraits(status: ComponentStatus): StatusTrait[] {
+  return (status.traits || [])
+    .map((trait) => ({
+      type: trait.type,
+      state: traitState(trait),
+      message: trait.message || '',
+      entries: detailEntries(trait.details),
+    }))
+    .filter((trait) => trait.message !== '' || trait.entries.length > 0);
+}
+
 export function hasStatusDetails(status: ComponentStatus): boolean {
-  return (
-    detailEntries(status.details).length > 0 ||
-    (status.traits || []).some((trait) => detailEntries(trait.details).length > 0)
-  );
+  return detailEntries(status.details).length > 0 || statusTraits(status).length > 0;
 }
 
 // componentStatusKey identifies one placement of a component: the same name
