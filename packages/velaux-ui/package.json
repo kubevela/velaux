@@ -121,7 +121,7 @@
     "@types/webpack-env": "1.18.0",
     "chai": "^4.2.0",
     "mocha": "10.2.0",
-    "rollup": "2.79.1",
+    "rollup": "2.80.0",
     "rollup-plugin-dts": "^5.0.0",
     "rollup-plugin-esbuild": "5.0.0",
     "rollup-plugin-less": "1.1.3",
