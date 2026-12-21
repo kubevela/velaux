@@ -51,9 +51,9 @@ e2e-setup-core: install-vela install-core install-addon
 
 .PHONY: install-vela
 install-vela: 
-	curl -fsSl https://kubevela.io/script/install.sh | bash -s v1.10.3
+	curl -fsSl https://kubevela.io/script/install.sh | bash -s v1.12.0
 install-core:
-	vela install -v v1.9.2 -y
+	vela install -v v1.12.0 -y
 install-addon:
 	vela addon enable fluxcd
 	# --version pins the addon package the vela CLI can install; the version parameter is the controller image tag.
