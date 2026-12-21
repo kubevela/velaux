@@ -118,13 +118,13 @@ jobs:
   server-e2e-tests:
     # Branch protection requires this check by name. A job's name cannot read
     # env, so the version is repeated here: bump both, and the required check.
-    name: server-e2e-tests (v1.26)
+    name: server-e2e-tests (v1.33)
     runs-on: ubuntu-22.04
     timeout-minutes: 40
     needs: [ detect-noop ]
     if: needs.detect-noop.outputs.noop != 'true'
     env:
-      K8S_VERSION: v1.26
+      K8S_VERSION: v1.33
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-server-e2e-tests
       cancel-in-progress: true
