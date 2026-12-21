@@ -81,8 +81,11 @@ func scopeMatches(templateScope, scope string) bool {
 }
 
 // templateCR reads the ConfigTemplate a config names, or nil where the template
-// is a legacy ConfigMap.
+// is a legacy ConfigMap or the config names none.
 func (u *configServiceImpl) templateCR(ctx context.Context, name config.NamespacedName) (*configv1alpha1.ConfigTemplate, error) {
+	if name.Name == "" {
+		return nil, nil
+	}
 	if name.Namespace == "" {
 		name.Namespace = GlobalConfigNamespace
 	}

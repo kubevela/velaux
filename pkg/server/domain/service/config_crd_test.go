@@ -18,6 +18,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/kubevela/velaux/pkg/server/utils/bcode"
@@ -29,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	configv1alpha1 "github.com/oam-dev/kubevela/apis/config.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/types"
@@ -311,4 +313,26 @@ func TestCreateConfigRefusesATemplateFromAnotherNamespace(t *testing.T) {
 		Name: "system", Template: apis.NamespacedName{Name: "cluster-info"}, Properties: properties,
 	})
 	assert.NoError(t, err, "a system template is allowed")
+}
+
+// A config with no template is a legacy Secret, also where the ConfigTemplate kind is served.
+func TestCreateConfigWithoutATemplateWhereConfigTemplatesAreServed(t *testing.T) {
+	ctx := context.Background()
+	svc, cli := configCRDService(t)
+	// client-go refuses a Get with no name before it reaches the API server; the fake does not.
+	svc.KubeClient = interceptor.NewClient(cli.(client.WithWatch), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if key.Name == "" {
+				return errors.New("resource name may not be empty")
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+	})
+
+	created, err := svc.CreateConfig(ctx, NoProject, apis.CreateConfigRequest{
+		Name:       "no-template",
+		Properties: `{"url":"kubevela.test.com"}`,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "kubevela.test.com", created.Properties["url"])
 }
