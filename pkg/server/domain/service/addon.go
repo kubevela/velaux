@@ -339,11 +339,7 @@ func (u *addonServiceImpl) ListAddons(ctx context.Context, registry, query strin
 		addons = mergeAddons(addons, listAddons, r.Name)
 	}
 
-	for i, a := range addons {
-		if a.Invisible {
-			addons = append(addons[:i], addons[i+1:]...)
-		}
-	}
+	addons = visibleAddons(addons)
 
 	if query != "" {
 		var filtered []*pkgaddon.UIData
@@ -616,6 +612,17 @@ func mergeAddons(a1, a2 []*pkgaddon.UIData, registryName string) []*pkgaddon.UID
 		a1 = append(a1, a2[i])
 	}
 	return a1
+}
+
+// visibleAddons returns the addons not marked invisible.
+func visibleAddons(addons []*pkgaddon.UIData) []*pkgaddon.UIData {
+	var visible []*pkgaddon.UIData
+	for _, a := range addons {
+		if !a.Invisible {
+			visible = append(visible, a)
+		}
+	}
+	return visible
 }
 
 func hasAddon(addons []*pkgaddon.UIData, name string) bool {
