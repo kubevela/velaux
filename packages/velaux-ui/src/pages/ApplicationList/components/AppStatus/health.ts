@@ -164,3 +164,14 @@ export function phaseLabel(phase?: string): string {
 export function envPhase(statuses: EnvironmentStatus[], envName: string): string | undefined {
   return (statuses || []).find((s) => s.envName === envName)?.status?.status;
 }
+
+// settled is whether an env's Application has a status that has stopped moving: it has none from the deploy until the
+// controller first writes one, then stays progressing until its workflow ends.
+export function settled(statuses: EnvironmentStatus[] | undefined, envName: string): boolean {
+  const status = (statuses || []).find((s) => s.envName === envName)?.status;
+  if (!status) {
+    return false;
+  }
+  const services = status.services || [];
+  return environmentHealth(status.status, services.length, services.filter((s) => s.healthy).length) !== 'progressing';
+}

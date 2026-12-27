@@ -9,6 +9,7 @@ import {
   healthCounts,
   healthOf,
   pausedEnvs,
+  settled,
   summariseStatuses,
   workflowLabel,
 } from '../../pages/ApplicationList/components/AppStatus/health';
@@ -101,5 +102,15 @@ describe('envPhase', () => {
     expect(phaseTone('running')).to.equal('healthy');
     expect(phaseTone('workflowFailed')).to.equal('failed');
     expect(phaseTone('rendering')).to.equal('progressing');
+  });
+
+  it('is settled once the env has a status that is no longer progressing', () => {
+    expect(settled(undefined, 'prod')).to.equal(false);
+    expect(settled([{ envName: 'prod' }], 'prod')).to.equal(false);
+    expect(settled([{ envName: 'dev', status: { status: 'running' } }], 'prod')).to.equal(false);
+    expect(settled([{ envName: 'prod', status: { status: 'runningWorkflow' } }], 'prod')).to.equal(false);
+    expect(settled([{ envName: 'prod', status: { status: 'running' } }], 'prod')).to.equal(true);
+    expect(settled([{ envName: 'prod', status: { status: 'workflowFailed' } }], 'prod')).to.equal(true);
+    expect(settled([{ envName: 'prod', status: { status: 'workflowSuspending' } }], 'prod')).to.equal(true);
   });
 });
