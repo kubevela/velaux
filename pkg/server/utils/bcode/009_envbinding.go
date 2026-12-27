@@ -23,10 +23,10 @@ var ErrEnvbindingDeliveryTargetNotAllExist = NewBcode(400, 90001, "application e
 var ErrFoundEnvbindingDeliveryTarget = NewBcode(400, 90002, "found application envbinding deliveryTarget failure")
 
 // ErrEnvBindingNotExist application envbinding  is not exist
-var ErrEnvBindingNotExist = NewBcode(400, 90003, "application envbinding not exist")
+var ErrEnvBindingNotExist = NewBcode(400, 90003, "application envbinding does not exist")
 
 // ErrEnvBindingsNotExist application envbindings  is not exist
-var ErrEnvBindingsNotExist = NewBcode(400, 90004, "application envbinding is not exist")
+var ErrEnvBindingsNotExist = NewBcode(400, 90004, "application envbinding does not exist")
 
 // ErrEnvBindingExist application envbinding  is  exist
 var ErrEnvBindingExist = NewBcode(400, 90005, "application envbinding is exist")

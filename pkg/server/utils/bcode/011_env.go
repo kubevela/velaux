@@ -20,7 +20,7 @@ package bcode
 var ErrEnvAlreadyExists = NewBcode(400, 11001, "env name already exists")
 
 // ErrEnvNotExisted means env is not existed
-var ErrEnvNotExisted = NewBcode(404, 11002, "env is not existed")
+var ErrEnvNotExisted = NewBcode(404, 11002, "env does not exist")
 
 // ErrEnvNamespaceFail env binds namespace failure
 var ErrEnvNamespaceFail = NewBcode(400, 11003, "env bind namespace failure")

@@ -20,7 +20,7 @@ package bcode
 var ErrProjectIsExist = NewBcode(400, 30001, "project name already exists")
 
 // ErrProjectIsNotExist project is not exist
-var ErrProjectIsNotExist = NewBcode(404, 30002, "project is not existed")
+var ErrProjectIsNotExist = NewBcode(404, 30002, "project does not exist")
 
 // ErrProjectNamespaceFail project bind namespace failure
 var ErrProjectNamespaceFail = NewBcode(400, 30003, "project bind namespace failure")
@@ -38,7 +38,7 @@ var ErrProjectDenyDeleteByEnvironment = NewBcode(400, 30006, "the project can't 
 var ErrProjectDenyDeleteByTarget = NewBcode(400, 30007, "the project can't be deleted before you clean up all these targets inside")
 
 // ErrProjectRoleCheckFailure means the specified role does't belong to this project or not exist
-var ErrProjectRoleCheckFailure = NewBcode(400, 30008, "the specified role does't belong to this project or not exist")
+var ErrProjectRoleCheckFailure = NewBcode(400, 30008, "the specified role does not exist or does not belong to this project")
 
 // ErrProjectUserExist means the user is already exist in this project
 var ErrProjectUserExist = NewBcode(400, 30009, "the user is already exist in this project")

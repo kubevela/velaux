@@ -41,19 +41,19 @@ var ErrNoComponent = NewBcode(200, 10006, "application not have components, can 
 var ErrApplicationComponentExist = NewBcode(400, 10007, "application component is exist")
 
 // ErrApplicationComponentNotExist  application component is not exist
-var ErrApplicationComponentNotExist = NewBcode(404, 10008, "application component is not exist")
+var ErrApplicationComponentNotExist = NewBcode(404, 10008, "application component does not exist")
 
 // ErrApplicationPolicyExist application policy is exist
 var ErrApplicationPolicyExist = NewBcode(400, 10009, "application policy is exist")
 
 // ErrApplicationPolicyNotExist  application policy is not exist
-var ErrApplicationPolicyNotExist = NewBcode(404, 10010, "application policy is not exist")
+var ErrApplicationPolicyNotExist = NewBcode(404, 10010, "application policy does not exist")
 
 // ErrCreateNamespace auto create namespace failure before deploy app
 var ErrCreateNamespace = NewBcode(500, 10011, "auto create namespace failure")
 
 // ErrApplicationNotExist application is not exist
-var ErrApplicationNotExist = NewBcode(404, 10012, "application name is not exist")
+var ErrApplicationNotExist = NewBcode(404, 10012, "application name does not exist")
 
 // ErrApplicationNotEnv no env binding policy
 var ErrApplicationNotEnv = NewBcode(404, 10013, "application not set env binding")
@@ -62,7 +62,7 @@ var ErrApplicationNotEnv = NewBcode(404, 10013, "application not set env binding
 var ErrApplicationEnvExist = NewBcode(400, 10014, "application env is exist")
 
 // ErrTraitNotExist trait is not exist
-var ErrTraitNotExist = NewBcode(400, 10015, "trait is not exist")
+var ErrTraitNotExist = NewBcode(400, 10015, "trait does not exist")
 
 // ErrTraitAlreadyExist trait is already exist
 var ErrTraitAlreadyExist = NewBcode(400, 10016, "trait is already exist")
@@ -71,7 +71,7 @@ var ErrTraitAlreadyExist = NewBcode(400, 10016, "trait is already exist")
 var ErrApplicationNoReadyRevision = NewBcode(400, 10017, "application not have ready revision")
 
 // ErrApplicationRevisionNotExist application revision is not exist
-var ErrApplicationRevisionNotExist = NewBcode(404, 10018, "application revision is not exist")
+var ErrApplicationRevisionNotExist = NewBcode(404, 10018, "application revision does not exist")
 
 // ErrApplicationRefusedDelete means the application cannot be deleted because it has been deployed
 var ErrApplicationRefusedDelete = NewBcode(400, 10019, "The application cannot be deleted because it has been deployed")
@@ -89,7 +89,7 @@ var ErrInvalidWebhookPayloadType = NewBcode(400, 10022, "Invalid webhook payload
 var ErrInvalidWebhookPayloadBody = NewBcode(400, 10023, "Invalid webhook payload body")
 
 // ErrApplicationTriggerNotExist means application trigger is not exist
-var ErrApplicationTriggerNotExist = NewBcode(404, 10024, "application trigger is not exist")
+var ErrApplicationTriggerNotExist = NewBcode(404, 10024, "application trigger does not exist")
 
 // ErrApplicationComponentNotAllowDelete means the component is main in one application, and it must be deleted before delete app.
 var ErrApplicationComponentNotAllowDelete = NewBcode(400, 10025, "main component in application can not be deleted")
@@ -107,7 +107,7 @@ var ErrApplicationRevisionConflict = NewBcode(400, 10028, "The current revision 
 var ErrApplicationSourceExist = NewBcode(400, 10029, "application source is exist")
 
 // ErrApplicationSourceNotExist means the application has no source of that name
-var ErrApplicationSourceNotExist = NewBcode(404, 10030, "application source is not exist")
+var ErrApplicationSourceNotExist = NewBcode(404, 10030, "application source does not exist")
 
 // ErrApplicationNotDeployed the application has not been deployed to the environment
 var ErrApplicationNotDeployed = NewBcode(404, 10031, "the application is not deployed to this environment")
