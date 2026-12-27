@@ -24,6 +24,7 @@ import { DeployModes } from '@velaux/data';
 import { showAlias } from '../../../../utils/common';
 import { createWorkflow } from '../../../../api/workflows';
 import Permission from '../../../../components/Permission';
+import { deployEnv, deployWorkflow } from '../../../../utils/deployChoice';
 
 const { Group: RadioGroup } = Radio;
 
@@ -70,25 +71,25 @@ function checkCanaryDeployStep(w: Workflow): boolean {
 class DeployConfigDialog extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
-    let defaultEnv = props.envName;
-    if (!defaultEnv && props.envBindings.length > 0) {
-      defaultEnv = props.envBindings[0].name;
-    }
+    const env = deployEnv(props.envName, props.envBindings);
     this.state = {
-      workflowName: '',
+      workflowName: deployWorkflow(props.workflows, env),
       dryRunLoading: false,
       showDryRunResult: false,
-      env: defaultEnv,
+      env: env,
     };
   }
 
-  componentDidMount() {
-    const { workflows } = this.props;
-    workflows?.map((w) => {
-      if (w.default) {
-        this.setState({ workflowName: w.name });
-      }
-    });
+  // componentDidUpdate fills in what the dialog opened without: the dialog can
+  // open before the page has loaded the environments or their workflows.
+  componentDidUpdate(prev: Props) {
+    if (prev.envBindings === this.props.envBindings && prev.workflows === this.props.workflows) {
+      return;
+    }
+    const env = this.state.env || deployEnv(this.props.envName, this.props.envBindings);
+    if (env !== this.state.env || !this.state.workflowName) {
+      this.setState({ env: env, workflowName: this.state.workflowName || deployWorkflow(this.props.workflows, env) });
+    }
   }
 
   onSubmit = () => {
@@ -186,7 +187,7 @@ class DeployConfigDialog extends Component<Props, State> {
   };
 
   render() {
-    const { workflows, onClose, applicationDetail, applicationAllStatus, envBindings, loading, envName } = this.props;
+    const { workflows, onClose, applicationDetail, applicationAllStatus, envBindings, loading } = this.props;
     const { workflowName, dryRunLoading, showDryRunResult, dryRunResult, dryRunResultState, dryRunMessage, env } =
       this.state;
     const sourceOfTrust = applicationDetail?.labels && applicationDetail?.labels['app.oam.dev/source-of-truth'];
@@ -241,10 +242,9 @@ class DeployConfigDialog extends Component<Props, State> {
               <Select
                 dataSource={envOptions}
                 onChange={(e) => {
-                  const d = workflows?.find((w) => w.envName === e && w.default);
-                  this.setState({ env: e, workflowName: d ? d.name : '' });
+                  this.setState({ env: e, workflowName: deployWorkflow(workflows, e) });
                 }}
-                defaultValue={envName || (envOptions?.length > 0 ? envOptions[0].value : '')}
+                value={env}
               ></Select>
             </Form.Item>
             <div className="deploy-workflow-select-item">
