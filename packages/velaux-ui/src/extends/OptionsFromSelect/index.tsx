@@ -49,6 +49,8 @@ type Props = {
   // configs:<template>[,<template>...][;scope=<scope>], clusters, envs, or
   // chart:<repoURL>/<chart> for a chart's versions.
   source: string;
+  // multiple takes any number of the choices, as a list.
+  multiple?: boolean;
   // appName is the application the form edits, whose project a configs
   // source reads.
   appName?: string;
@@ -182,7 +184,13 @@ class OptionsFromSelect extends React.Component<Props, State> {
   // madeSecret selects a Secret just made from the addon's template.
   madeSecret = (name: string) => {
     this.setState((state) => ({ creating: false, made: (state.made || []).concat(name) }), this.load);
-    this.props.onChange?.(name);
+    this.props.onChange?.(this.adding(name));
+  };
+
+  // adding is the value once name is chosen: added to a list, else in place of the value.
+  adding = (name: string) => {
+    const { multiple, value } = this.props;
+    return multiple ? (Array.isArray(value) ? value : []).concat(name) : name;
   };
 
   // created selects a config just made from the picker, once listed.
@@ -190,20 +198,24 @@ class OptionsFromSelect extends React.Component<Props, State> {
     this.setState({ creating: false });
     this.load();
     if (name) {
-      this.pick(name, true);
+      this.pick(this.adding(name), name);
     }
   };
 
-  // pick sets the value; a namespace-scoped Config (config, a listed or just
-  // made one) is also sent to the application's targets, so its Secret is there
-  // when the application runs.
-  pick = (value: any, config = listedConfig(value, this.state.options)) => {
+  // pick sets the value. Each namespace-scoped Config it names, listed or just
+  // made (made), is also sent to the application's targets, so its Secret is
+  // there when the application runs.
+  pick = (value: any, made?: string) => {
     if (this.props.onChange) {
       this.props.onChange(value);
     }
-    if (config && configScope(this.props.source) === 'namespace') {
-      this.distribute(value);
+    if (configScope(this.props.source) !== 'namespace') {
+      return;
     }
+    const names: any[] = Array.isArray(value) ? value : [value];
+    names
+      .filter((name) => name === made || listedConfig(name, this.state.options))
+      .forEach((name) => this.distribute(name));
   };
 
   distribute = async (name: string) => {
@@ -350,6 +362,7 @@ class OptionsFromSelect extends React.Component<Props, State> {
     return (
       <Select
         id={id}
+        mode={this.props.multiple ? 'multiple' : 'single'}
         value={value}
         onChange={configScope(source) === 'namespace' ? (v: any) => this.pick(v) : onChange}
         disabled={disabled}

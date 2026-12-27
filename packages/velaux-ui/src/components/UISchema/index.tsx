@@ -77,7 +77,7 @@ import { RequiresAddonNote, requiresAddonReason } from '../RequiresAddon';
 import DefinitionCode from '../DefinitionCode';
 import Description from './Description';
 import { If } from '../If';
-import { errorTabs, formTabs, General, hidesAsAdvanced, isShort, tabOf } from '../../utils/formLayout';
+import { errorTabs, formTabs, General, hidesAsAdvanced, isShort, tabOf, takesSeveral } from '../../utils/formLayout';
 import type { FormTab } from '../../utils/formLayout';
 
 // ExpressionContext says where a form's values are written, so its fields can
@@ -987,6 +987,7 @@ class UISchema extends Component<Props, State> {
             >
               <OptionsFromSelect
                 source={param.style?.optionsFrom || ''}
+                multiple={takesSeveral(param)}
                 appName={this.props.expressions?.appName}
                 addon={this.props.addon}
                 disabled={disableEdit}
