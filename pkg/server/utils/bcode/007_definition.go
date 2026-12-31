@@ -17,7 +17,7 @@ limitations under the License.
 package bcode
 
 // ErrDefinitionNotFound definition is not exist
-var ErrDefinitionNotFound = NewBcode(404, 70001, "definition is not exist")
+var ErrDefinitionNotFound = NewBcode(404, 70001, "definition does not exist")
 
 // ErrDefinitionNoSchema definition not have schema
 var ErrDefinitionNoSchema = NewBcode(400, 70002, "definition not have schema")

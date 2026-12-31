@@ -24,7 +24,7 @@ import (
 
 var (
 	// ErrAddonNotExist addon registry not exist
-	ErrAddonNotExist = NewBcode(404, 50001, "addon not exist")
+	ErrAddonNotExist = NewBcode(404, 50001, "addon does not exist")
 
 	// ErrAddonRegistryExist addon registry already exist
 	ErrAddonRegistryExist = NewBcode(400, 50002, "addon registry already exists")
@@ -75,7 +75,7 @@ var (
 	ErrCloudShellNotInit = NewBcode(400, 50021, "Closing the console window and retry")
 
 	// ErrRegistryNotExist means the specified registry not exist
-	ErrRegistryNotExist = NewBcode(400, 50022, "The specified not exist")
+	ErrRegistryNotExist = NewBcode(400, 50022, "the specified registry does not exist")
 
 	// ErrAddonManagedByApplication means an Application installed the addon with
 	// its addon component, so the addon is changed there

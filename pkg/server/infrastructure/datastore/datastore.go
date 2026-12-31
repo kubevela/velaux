@@ -37,7 +37,7 @@ var (
 	ErrRecordExist = NewDBError(fmt.Errorf("data record is exist"))
 
 	// ErrRecordNotExist Error that entity primary key is not exist
-	ErrRecordNotExist = NewDBError(fmt.Errorf("data record is not exist"))
+	ErrRecordNotExist = NewDBError(fmt.Errorf("data record does not exist"))
 
 	// ErrIndexInvalid Error that entity index is invalid
 	ErrIndexInvalid = NewDBError(fmt.Errorf("entity index is invalid"))

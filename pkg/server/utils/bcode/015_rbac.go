@@ -22,9 +22,9 @@ var (
 	// ErrRoleIsExist means the role is exist
 	ErrRoleIsExist = NewBcode(400, 15002, "the role name is exist")
 	// ErrRoleIsNotExist means the role is not exist
-	ErrRoleIsNotExist = NewBcode(400, 15003, "the role is not exist")
+	ErrRoleIsNotExist = NewBcode(400, 15003, "the role does not exist")
 	// ErrPermissionNotExist means the permission is not exist
-	ErrPermissionNotExist = NewBcode(404, 15004, "the permission is not exist")
+	ErrPermissionNotExist = NewBcode(404, 15004, "the permission does not exist")
 	// ErrPermissionIsExist means the he permission is exist
 	ErrPermissionIsExist = NewBcode(400, 15005, "the permission name is exist")
 	// ErrPermissionIsUsed means the permission is bound by role, can not be deleted

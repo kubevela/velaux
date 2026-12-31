@@ -20,7 +20,7 @@ package bcode
 var ErrTargetExist = NewBcode(400, 80001, "target is exist")
 
 // ErrTargetNotExist Target is not exist
-var ErrTargetNotExist = NewBcode(404, 80002, "target is not exist")
+var ErrTargetNotExist = NewBcode(404, 80002, "target does not exist")
 
 // ErrTargetInUseCantDeleted Target being used
 var ErrTargetInUseCantDeleted = NewBcode(404, 80003, "target in use, can't be deleted")

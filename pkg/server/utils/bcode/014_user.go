@@ -32,7 +32,7 @@ var (
 	// ErrUserInconsistentPassword is the error of user inconsistent password
 	ErrUserInconsistentPassword = NewBcode(401, 14007, "the password is inconsistent with the user")
 	// ErrUsernameNotExist is the error of username not exist
-	ErrUsernameNotExist = NewBcode(401, 14008, "the username is not exist")
+	ErrUsernameNotExist = NewBcode(401, 14008, "the username does not exist")
 	// ErrDexNotFound is the error of dex not found
 	ErrDexNotFound = NewBcode(200, 14009, "the dex is not found")
 	// ErrEmptyAdminEmail is the error of empty admin email

@@ -501,7 +501,7 @@ func (u *addonServiceImpl) EnableAddon(ctx context.Context, name string, args ap
 			}
 		}
 		if !foundRegistry {
-			return bcode.ErrAddonRegistryNotExist.SetMessage(fmt.Sprintf("specified registry %s not exist", args.RegistryName))
+			return bcode.ErrAddonRegistryNotExist.SetMessage(fmt.Sprintf("the specified registry %s does not exist", args.RegistryName))
 		}
 	}
 	for i, r := range registries {

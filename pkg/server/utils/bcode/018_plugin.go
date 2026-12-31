@@ -17,7 +17,7 @@ limitations under the License.
 package bcode
 
 // ErrPluginNotfound means the plugin isn't installed
-var ErrPluginNotfound = NewBcode(404, 18001, "the plugin is not exist")
+var ErrPluginNotfound = NewBcode(404, 18001, "the plugin does not exist")
 
 // ErrIsNotBackendPlugin -
 var ErrIsNotBackendPlugin = NewBcode(404, 18002, "the plugin is not backend plugin")
