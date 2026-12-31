@@ -125,7 +125,7 @@ func TestAHubTakesTheSCIMGroupsThePortalSigns(t *testing.T) {
 	hub, portal := scimHub(t, model.PortalRolesAll)
 	user, _, err := arrive(t, hub, portal, "platform-admins", "writers")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"platform-admins", "writers"}, user.Groups, "permission set grants to either group apply")
+	assert.Equal(t, []string{"platform-admins", "writers"}, user.Groups, "both are held; grants match them only as far as the hub takes the portal's word")
 	assert.Equal(t, []string{AdminRole}, user.UserRoles, "the group's platform roles, taken where the hub takes all")
 	stored := &model.User{Name: user.Name}
 	require.NoError(t, hub.Store.Get(context.Background(), stored))
