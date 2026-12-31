@@ -39,3 +39,6 @@ var ErrEnvTargetNotAllowDelete = NewBcode(400, 11007, "target can not be deleted
 
 // ErrEnvTargetNotInProject means a target belongs to a different project from the env
 var ErrEnvTargetNotInProject = NewBcode(400, 11008, "the target belongs to a different project from the env")
+
+// ErrEnvNoTargets means the env has no delivery target, so a deploy would fall back to the hub.
+var ErrEnvNoTargets = NewBcode(400, 11009, "this environment has no delivery targets yet: add one before deploying")

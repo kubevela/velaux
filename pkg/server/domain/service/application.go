@@ -45,6 +45,7 @@ import (
 
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/common"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/condition"
+	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1alpha1"
 	"github.com/oam-dev/kubevela/apis/core.oam.dev/v1beta1"
 	velatypes "github.com/oam-dev/kubevela/apis/types"
 	"github.com/oam-dev/kubevela/pkg/appfile"
@@ -993,12 +994,14 @@ func (c *applicationServiceImpl) Deploy(ctx context.Context, app *model.Applicat
 	if err != nil {
 		return nil, err
 	}
-	configByte, _ := yaml.Marshal(oamApp)
-
 	workflow, err := c.WorkflowService.GetWorkflow(ctx, app, oamApp.Annotations[oam.AnnotationWorkflowName])
 	if err != nil {
 		return nil, err
 	}
+	if oamApp, err = c.placeOnEnvTargets(ctx, app, oamApp, workflow.EnvName, req.WorkflowName, version); err != nil {
+		return nil, err
+	}
+	configByte, _ := yaml.Marshal(oamApp)
 
 	// step2: check and create application revision
 	if !req.Force {
@@ -1264,6 +1267,43 @@ func (c *applicationServiceImpl) renderOAMApplication(ctx context.Context, appMo
 		application.Spec.Workflow = applicationWorkflowSpec(workflow)
 	}
 	return application, nil
+}
+
+// placeOnEnvTargets returns the Application to deploy, placed on its env's targets. An app from the cluster deploys
+// where its own spec says; any other goes to its env's targets, never to the hub by default.
+func (c *applicationServiceImpl) placeOnEnvTargets(ctx context.Context, app *model.Application, oamApp *v1beta1.Application, envName, workflowName, version string) (*v1beta1.Application, error) {
+	if app.FromCluster() || placed(oamApp) {
+		return oamApp, nil
+	}
+	env, err := c.EnvService.GetEnv(ctx, envName)
+	if err != nil {
+		return nil, err
+	}
+	if len(env.Targets) == 0 {
+		return nil, bcode.ErrEnvNoTargets
+	}
+	// The env's workflow was made before it had targets.
+	if err := repository.UpdateEnvWorkflow(ctx, c.KubeClient, c.Store, app, env); err != nil {
+		return nil, err
+	}
+	if oamApp, err = c.renderOAMApplication(ctx, app, workflowName, "", version); err != nil {
+		return nil, err
+	}
+	if !placed(oamApp) {
+		return nil, bcode.ErrAppNotPlaced
+	}
+	return oamApp, nil
+}
+
+// placed reports whether an Application says where it goes: KubeVela deploys one with no topology or env-binding
+// policy to the hub.
+func placed(app *v1beta1.Application) bool {
+	for _, p := range app.Spec.Policies {
+		if p.Type == v1alpha1.TopologyPolicyType || p.Type == v1alpha1.EnvBindingPolicyType {
+			return true
+		}
+	}
+	return false
 }
 
 // applicationWorkflowSpec is the workflow an Application runs: a ref to a

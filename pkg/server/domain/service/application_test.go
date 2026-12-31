@@ -19,6 +19,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -32,6 +33,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	ktypes "k8s.io/apimachinery/pkg/types"
@@ -194,6 +196,51 @@ var _ = Describe("Test application service function", Ordered, func() {
 		Expect(err).Should(BeNil())
 		Expect(appModel.Annotations).Should(HaveKeyWithValue("app.oam.dev/cel-expressions", "true"))
 		Expect(appService.DeleteApplication(ctx, appModel)).Should(BeNil())
+	})
+
+	It("Test deploying to an environment with no targets is refused, not sent to the hub, and its targets are deployed to once it has some", func() {
+		ctx := context.TODO()
+		_, err := projectService.CreateProject(ctx, v1.CreateProjectRequest{Name: "no-targets"})
+		Expect(err).Should(BeNil())
+		_, err = envService.CreateEnv(ctx, v1.CreateEnvRequest{Name: "no-targets-env", Namespace: "no-targets-ns", Project: "no-targets"})
+		Expect(err).Should(BeNil())
+		_, err = appService.CreateApplication(ctx, v1.CreateApplicationRequest{
+			Name: "nowhere-app", Project: "no-targets",
+			EnvBinding: []*v1.EnvBinding{{Name: "no-targets-env"}},
+			Component:  &v1.CreateComponentRequest{Name: "web", ComponentType: "webservice", Properties: `{"image":"nginx"}`},
+		})
+		Expect(err).Should(BeNil())
+		appModel, err := appService.GetApplication(ctx, "nowhere-app")
+		Expect(err).Should(BeNil())
+
+		_, err = appService.Deploy(ctx, appModel, v1.ApplicationDeployRequest{WorkflowName: repository.ConvertWorkflowName("no-targets-env")})
+		Expect(errors.Is(err, bcode.ErrEnvNoTargets)).Should(BeTrue(), "got %v", err)
+		var app v1beta1.Application
+		err = k8sClient.Get(ctx, ktypes.NamespacedName{Namespace: "no-targets-ns", Name: "nowhere-app"}, &app)
+		Expect(apierrors.IsNotFound(err)).Should(BeTrue(), "nothing is applied")
+
+		By("a target the env gains without its workflows being regenerated is deployed to")
+		_, err = targetService.CreateTarget(ctx, v1.CreateTargetRequest{
+			Name: "no-targets-target", Project: "no-targets", Cluster: &v1.ClusterTarget{ClusterName: "local", Namespace: namespace1}})
+		Expect(err).Should(BeNil())
+		env := &model.Env{Name: "no-targets-env"}
+		Expect(appService.Store.Get(ctx, env)).Should(BeNil())
+		env.Targets = []string{"no-targets-target"}
+		Expect(appService.Store.Put(ctx, env)).Should(BeNil())
+		_, err = appService.Deploy(ctx, appModel, v1.ApplicationDeployRequest{WorkflowName: repository.ConvertWorkflowName("no-targets-env")})
+		Expect(err).Should(BeNil())
+		Expect(k8sClient.Get(ctx, ktypes.NamespacedName{Namespace: "no-targets-ns", Name: "nowhere-app"}, &app)).Should(Succeed())
+		Expect(app.Spec.Policies).Should(ContainElement(HaveField("Name", "no-targets-target")))
+		Expect(app.Spec.Workflow.Steps).Should(ContainElement(HaveField("Name", "no-targets-target")))
+
+		Expect(k8sClient.Delete(ctx, &app)).Should(Succeed())
+		Eventually(func() bool {
+			return apierrors.IsNotFound(k8sClient.Get(ctx, ktypes.NamespacedName{Namespace: "no-targets-ns", Name: "nowhere-app"}, &app))
+		}).WithTimeout(10 * time.Second).Should(BeTrue())
+		Expect(appService.DeleteApplication(ctx, appModel)).Should(BeNil())
+		Expect(envService.DeleteEnv(ctx, "no-targets-env")).Should(BeNil())
+		Expect(targetService.DeleteTarget(ctx, "no-targets-target")).Should(BeNil())
+		Expect(projectService.DeleteProject(ctx, "no-targets")).Should(BeNil())
 	})
 
 	It("Test the reconciliation chosen at creation applies once, then the live Application's is kept", func() {

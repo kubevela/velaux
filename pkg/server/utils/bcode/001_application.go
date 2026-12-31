@@ -124,3 +124,7 @@ var ErrComponentDependsOn = NewBcode(400, 10034, "the component's dependsOn is n
 
 // ErrNeedsNewerKubeVela means the cluster's KubeVela controller is too old to honour the request.
 var ErrNeedsNewerKubeVela = NewBcode(400, 10035, "this needs a newer KubeVela")
+
+// ErrAppNotPlaced means the application's workflow deploys to none of its env's targets, so KubeVela would deploy it to
+// the hub.
+var ErrAppNotPlaced = NewBcode(400, 10040, "this workflow deploys to none of the environment's delivery targets: add a deploy step for one")
