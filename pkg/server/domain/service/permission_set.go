@@ -402,10 +402,14 @@ func grantedPermissions(ctx context.Context, store datastore.DataStore, user *mo
 	if err != nil {
 		return nil, err
 	}
+	held, err := grantGroupsOf(ctx, store, user)
+	if err != nil {
+		return nil, err
+	}
 	sets := map[string]*model.PermissionSet{}
 	var out []*model.Permission
 	for _, g := range grants {
-		if !grantedTo(g, user) {
+		if !grantedTo(g, user, held) {
 			continue
 		}
 		everywhere := g.Project == model.AllProjects
@@ -451,17 +455,70 @@ func setPermissions(set *model.PermissionSet, project string) []*model.Permissio
 }
 
 // grantedTo is whether g names user: by name, as a service account only if
-// the user is one, or through a group the user was in at their last sign-in.
-func grantedTo(g *model.PermissionSetGrant, user *model.User) bool {
+// the user is one, or through a group held counts for it.
+func grantedTo(g *model.PermissionSetGrant, user *model.User, held grantGroups) bool {
 	switch g.SubjectKind {
 	case model.GrantToUser:
 		return !user.Service && g.SubjectName == user.Name
 	case model.GrantToServiceAccount:
 		return user.Service && g.SubjectName == user.Name
 	case model.GrantToGroup:
-		return slices.Contains(user.Groups, g.SubjectName)
+		if g.Project == model.AllProjects {
+			return slices.Contains(held.everywhere, g.SubjectName)
+		}
+		return slices.Contains(held.inProject, g.SubjectName)
 	}
 	return false
+}
+
+// grantGroups are the groups a person's group grants may match: in one project,
+// and in every project, which applies on the platform too.
+type grantGroups struct {
+	inProject, everywhere []string
+}
+
+// grantGroupsOf is the groups user's grants may match. A group user holds on
+// the Global Portal's word alone counts only as far as this hub takes that
+// word: in a project where it takes every project role from the portal, and
+// in every project where it takes every platform role as well. A group from
+// sign-in or from this hub's own SCIM directory always counts.
+func grantGroupsOf(ctx context.Context, store datastore.DataStore, user *model.User) (grantGroups, error) {
+	held := grantGroups{inProject: user.Groups, everywhere: user.Groups}
+	portalOnly := func(g string) bool {
+		return slices.Contains(user.ScimGroups, g) && !slices.Contains(user.SignInGroups, g)
+	}
+	if !slices.ContainsFunc(user.Groups, portalOnly) {
+		return held, nil
+	}
+	t := model.NewPortalTrust()
+	if err := store.Get(ctx, t); err != nil {
+		if errors.Is(err, datastore.ErrRecordNotExist) {
+			return held, nil
+		}
+		return held, err
+	}
+	if t.PortalKey == "" {
+		return held, nil
+	}
+	entities, err := store.List(ctx, &model.ScimGroup{}, nil)
+	if err != nil {
+		return held, err
+	}
+	directory := make([]*model.ScimGroup, 0, len(entities))
+	for _, e := range entities {
+		directory = append(directory, e.(*model.ScimGroup))
+	}
+	own := scimGroupsOf(directory, user.Name)
+	keep := func(project, platform bool) []string {
+		if project && platform {
+			return user.Groups
+		}
+		return slices.DeleteFunc(slices.Clone(user.Groups), func(g string) bool { return portalOnly(g) && !slices.Contains(own, g) })
+	}
+	projectWhole := t.PortalProjectRoles == model.PortalRolesAll
+	held.inProject = keep(projectWhole, true)
+	held.everywhere = keep(projectWhole, t.PortalRoles == model.PortalRolesAll)
+	return held, nil
 }
 
 // onProject is whether every resource of rule is on the project a set is

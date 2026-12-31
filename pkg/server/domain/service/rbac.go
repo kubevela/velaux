@@ -1559,8 +1559,12 @@ func (p *rbacServiceImpl) EffectivePermissions(ctx context.Context, subject apis
 	if err != nil {
 		return nil, err
 	}
+	held, err := grantGroupsOf(ctx, p.Store, user)
+	if err != nil {
+		return nil, err
+	}
 	for _, g := range grants {
-		if !grantedTo(g, user) || (g.Project != model.AllProjects && g.Project != project) {
+		if !grantedTo(g, user, held) || (g.Project != model.AllProjects && g.Project != project) {
 			continue
 		}
 		via := "direct"
