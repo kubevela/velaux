@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import type { UIParam } from '@velaux/data';
 
-import { errorTabs, formTabs, General, hidesAsAdvanced, isShort, tabOf } from '../formLayout';
+import { errorTabs, formTabs, General, hidesAsAdvanced, isShort, tabOf, takesSeveral } from '../formLayout';
 
 const p = (jsonKey: string, uiType: string, extra: Partial<UIParam> = {}): UIParam => ({
   jsonKey,
@@ -12,6 +12,12 @@ const p = (jsonKey: string, uiType: string, extra: Partial<UIParam> = {}): UIPar
 });
 
 describe('form layout', () => {
+  it('takes several choices for a list, and one for anything else', () => {
+    const style = { colSpan: 0, optionsFrom: 'clusters' };
+    expect(takesSeveral(p('clusters', 'Strings', { style }))).to.equal(true);
+    expect(takesSeveral(p('cluster', 'Input', { style }))).to.equal(false);
+  });
+
   describe('isShort', () => {
     it('shares a row for narrow widgets only', () => {
       expect(isShort(p('replicas', 'Number'))).to.equal(true);

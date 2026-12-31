@@ -113,3 +113,8 @@ export function errorTabs(tabs: FormTab[], shown: UIParam[], errorKeys: string[]
   const named = new Set(shown.filter((p) => errorKeys.includes(p.jsonKey)).map(tabOf));
   return tabs.map((t) => t.name).filter((n) => named.has(n));
 }
+
+// takesSeveral reports whether a param is a list, so its picker takes more than one choice.
+export function takesSeveral(param: UIParam): boolean {
+  return param.uiType === 'Strings';
+}
