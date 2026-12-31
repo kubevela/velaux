@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -238,6 +239,54 @@ var _ = Describe("Test application service function", Ordered, func() {
 
 		Expect(k8sClient.Delete(ctx, first)).Should(Succeed())
 		Expect(appService.DeleteApplication(ctx, appModel)).Should(BeNil())
+	})
+
+	It("Test a target added to an environment is deployed to by the applications bound to it", func() {
+		ctx := context.TODO()
+		_, err := projectService.CreateProject(ctx, v1.CreateProjectRequest{Name: "grows"})
+		Expect(err).Should(BeNil())
+		for t, ns := range map[string]string{"grows-a": namespace1, "grows-b": namespace2, "grows-c": "app-test3"} {
+			_, err = targetService.CreateTarget(ctx, v1.CreateTargetRequest{
+				Name: t, Project: "grows", Cluster: &v1.ClusterTarget{ClusterName: "local", Namespace: ns}})
+			Expect(err).Should(BeNil())
+		}
+		_, err = envService.CreateEnv(ctx, v1.CreateEnvRequest{Name: "grows-env", Namespace: "grows-ns", Targets: []string{"grows-a", "grows-c"}, Project: "grows"})
+		Expect(err).Should(BeNil())
+		_, err = appService.CreateApplication(ctx, v1.CreateApplicationRequest{
+			Name: "grows-app", Project: "grows",
+			EnvBinding: []*v1.EnvBinding{{Name: "grows-env"}},
+			Component:  &v1.CreateComponentRequest{Name: "web", ComponentType: "webservice", Properties: `{"image":"nginx"}`},
+		})
+		Expect(err).Should(BeNil())
+		appModel, err := appService.GetApplication(ctx, "grows-app")
+		Expect(err).Should(BeNil())
+
+		By("the user takes the step for grows-c out of the workflow")
+		wf := &model.Workflow{Name: repository.ConvertWorkflowName("grows-env"), AppPrimaryKey: appModel.PrimaryKey()}
+		Expect(appService.Store.Get(ctx, wf)).Should(BeNil())
+		wf.Steps = slices.DeleteFunc(wf.Steps, func(s model.WorkflowStep) bool { return s.Name == "grows-c" })
+		Expect(appService.Store.Put(ctx, wf)).Should(BeNil())
+
+		By("a binding left by an app that is gone does not stop the others")
+		orphan := &model.EnvBinding{AppPrimaryKey: "gone-app", Name: "grows-env"}
+		Expect(appService.Store.Add(ctx, orphan)).Should(BeNil())
+
+		_, err = envService.UpdateEnv(ctx, "grows-env", v1.UpdateEnvRequest{Targets: []string{"grows-a", "grows-c", "grows-b"}})
+		Expect(err).Should(BeNil())
+		Expect(appService.Store.Delete(ctx, orphan)).Should(BeNil())
+		app, err := appService.renderOAMApplication(ctx, appModel, "", "grows-env", "")
+		Expect(err).Should(BeNil())
+		Expect(app.Spec.Policies).Should(ContainElement(HaveField("Name", "grows-b")))
+		Expect(app.Spec.Workflow.Steps).Should(ContainElement(HaveField("Name", "grows-b")))
+		Expect(app.Spec.Workflow.Steps).Should(ContainElement(HaveField("Name", "grows-a")))
+		Expect(app.Spec.Workflow.Steps).ShouldNot(ContainElement(HaveField("Name", "grows-c")), "a step the user took out stays out")
+
+		Expect(appService.DeleteApplication(ctx, appModel)).Should(BeNil())
+		Expect(envService.DeleteEnv(ctx, "grows-env")).Should(BeNil())
+		Expect(targetService.DeleteTarget(ctx, "grows-c")).Should(BeNil())
+		Expect(targetService.DeleteTarget(ctx, "grows-a")).Should(BeNil())
+		Expect(targetService.DeleteTarget(ctx, "grows-b")).Should(BeNil())
+		Expect(projectService.DeleteProject(ctx, "grows")).Should(BeNil())
 	})
 
 	It("Test application sources", func() {
@@ -697,7 +746,7 @@ var _ = Describe("Test application service function", Ordered, func() {
 		// The base represents the running config
 		Expect(cmp.Diff(compareResponse.BaseAppYAML, "")).Should(BeEmpty())
 
-		By("compare when app's env add target, should return false")
+		By("compare when app's env add target, should return true")
 		_, err = targetService.CreateTarget(context.TODO(), v1.CreateTargetRequest{Name: "dev-target1", Project: appModel.Project, Cluster: &v1.ClusterTarget{ClusterName: "local", Namespace: "dev-target1"}})
 		Expect(err).Should(BeNil())
 		_, err = envService.UpdateEnv(context.TODO(), "app-dev",
@@ -712,8 +761,8 @@ var _ = Describe("Test application service function", Ordered, func() {
 			},
 		})
 		Expect(err).Should(BeNil())
-		// Existing applications are not affected after update env.
-		check(compareResponse, false)
+		// The app now deploys to the added target too, which what runs does not yet.
+		check(compareResponse, true)
 
 		By("compare when update app's trait, should return true")
 		// reset app config
