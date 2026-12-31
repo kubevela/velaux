@@ -11,6 +11,7 @@ import {
   healthLabels,
   changedOutsideEnvs,
   pausedEnvs,
+  settled,
   summariseStatuses,
 } from '../../../../pages/ApplicationList/components/AppStatus/health';
 
@@ -148,6 +149,7 @@ class ApplicationHeader extends Component<Props, State> {
           if (re) {
             notifyDeployed(re);
             this.onGetApplicationDetails();
+            this.refreshUntilSettled(re.envName);
             if (re.record && re.record.name && dispatch) {
               dispatch(
                 routerRedux.push(
@@ -175,9 +177,31 @@ class ApplicationHeader extends Component<Props, State> {
     }
   };
 
-  componentDidMount() {}
+  // refreshUntilSettled reloads the status every 3 seconds, for up to a minute, until envName's Application has
+  // settled.
+  refreshUntilSettled = (envName?: string, tries = 20) => {
+    const { appName, dispatch } = this.props;
+    if (!envName || !dispatch) {
+      return;
+    }
+    dispatch({
+      type: 'application/getApplicationAllStatus',
+      payload: { appName: appName },
+      callback: (res?: { status?: EnvironmentStatus[] }) => {
+        if (!this.unmounted && tries > 1 && !settled(res?.status, envName)) {
+          this.statusTimer = setTimeout(() => this.refreshUntilSettled(envName, tries - 1), 3000);
+        }
+      },
+    });
+  };
 
-  componentWillUnmount() {}
+  statusTimer?: ReturnType<typeof setTimeout>;
+  unmounted = false;
+
+  componentWillUnmount() {
+    this.unmounted = true;
+    clearTimeout(this.statusTimer);
+  }
 
   render() {
     const { applicationDetail, applicationAllStatus, workflows, envbinding, appName, envName, dispatch } = this.props;
